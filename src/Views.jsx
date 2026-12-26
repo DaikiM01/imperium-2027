@@ -1,0 +1,181 @@
+import React, { useState } from 'react';
+import {
+  ArrowUpRight, Plus, Pencil, Check, Flame, Coins, Landmark, Heart, Activity,
+  Brain, BookOpen, Wallet, ChartNoAxesCombined, CalendarDays, Trophy, Image,
+  ScrollText, Compass, Quote, Library, FlaskConical, Users, AudioLines,
+} from 'lucide-react';
+import { pillars, quotes, dayKey, streak, goalProgress, formatMoney, periodKey } from './data';
+import { ImperialArt, Laurel, MedicalMark, Ouroboros } from './ImperialArt';
+import { RealizedChart } from './RealizedChart';
+
+export const pillarIcons = {
+  finance: Coins, wealth: Landmark, family: Heart, medical: MedicalMark, physical: Activity, mental: Brain,
+};
+export const navGroups = [
+  ['Overview', Compass], ['Goal pillars', Laurel], ['Habits', Activity],
+  ['Trading zone', ChartNoAxesCombined], ['Personal journal', BookOpen],
+  ['Reviews', CalendarDays], ['Vision board', Image], ['Achievements', Trophy], ['Philosophy', ScrollText],
+  ['The Library', Library], ['The Archetypes', Users], ['The Mind of Tesla', FlaskConical], ['Atmosphere', AudioLines],
+];
+export function SectionHeading({ eyebrow, title, action }) {
+  return <div className="section-heading"><div><div className="eyebrow">{eyebrow}</div><h2>{title}</h2></div>{action}</div>;
+}
+export function Action({ children, onClick, primary = false }) {
+  return <button className={primary ? 'gold-button' : 'outline-button'} onClick={onClick}>{children}</button>;
+}
+export function PageTitle({ kicker, title, children }) {
+  return <div className="page-heading"><div className="eyebrow">{kicker}</div><h1>{title}</h1>{children && <p>{children}</p>}</div>;
+}
+export function Empty({ children }) {
+  return <div className="empty-state">{children}</div>;
+}
+function GoalValue({ goal }) {
+  if (goal.current === null) return <span className="unrecorded">No progress entered</span>;
+  const value = goal.unit === 'USD' ? formatMoney(goal.current) : goal.current + ' ' + goal.unit;
+  return <span>{value}</span>;
+}
+export function Dashboard({ model, go, open }) {
+  const today = dayKey();
+  const checked = model.history[today] || [];
+  const quoteIndex = Math.floor(new Date(today + 'T12:00:00').getTime() / 86400000) % quotes.length;
+  const quote = quotes[quoteIndex];
+  const recorded = Object.values(model.goals).filter(g => g.current !== null).length;
+  const realized = model.trades.filter(t => t.pnl !== null && t.pnl !== '').reduce((sum, t) => sum + Number(t.pnl), 0);
+  const savings = model.goals.savings;
+  const debt = model.goals.debt;
+  const tuition = model.goals.tuition;
+  return <>
+    <section className="imperial-hero">
+      <div className="hero-content"><div className="eyebrow crimson-label"><span className="red-rule"/> THE IMPERIUM · 2027</div>
+        <h1>Build your empire.<br/><em>Master yourself.</em></h1>
+        <p>Six pillars. One direction. Make today count.</p>
+        <button className="hero-link" onClick={() => go('Goal pillars')}>Explore your pillars <ArrowUpRight size={16}/></button>
+      </div>
+      <div className="hero-illustration"><ImperialArt/></div>
+    </section>
+    <div className="dashboard-stats">
+      <button onClick={() => open('goal', 'savings')}><Wallet size={19}/><span><small>PERSONAL SAVINGS</small><strong>{savings.current === null ? 'Not entered' : formatMoney(savings.current)}</strong></span></button>
+      <button onClick={() => open('goal', 'debt')}><Landmark size={19}/><span><small>DEBT REPAID</small><strong>{debt.current === null ? 'Not entered' : formatMoney(debt.current)}</strong></span></button>
+      <button onClick={() => open('goal', 'tuition')}><MedicalMark size={22}/><span><small>MEDICAL FUND</small><strong>{tuition.current === null ? 'Not entered' : formatMoney(tuition.current)}</strong></span></button>
+      <button onClick={() => go('Trading zone', 'journal')}><ChartNoAxesCombined size={19}/><span><small>REALIZED TRADING P/L</small><strong>{model.trades.some(t => t.pnl !== null && t.pnl !== '') ? formatMoney(realized) : 'Not entered'}</strong></span></button>
+    </div>
+    <section className="content-section">
+      <SectionHeading eyebrow="THE SIX PILLARS" title="Your foundation" action={<Action onClick={() => go('Goal pillars')}>View goals <ArrowUpRight size={14}/></Action>}/>
+      <div className="pillar-grid">{pillars.map((pillar, i) => {
+        const Icon = pillarIcons[pillar.id];
+        const count = pillar.goals.filter(([id]) => model.goals[id].current !== null).length;
+        return <button className="pillar-card" key={pillar.id} onClick={() => go('Goal pillars', pillar.id)}>
+          <div className="pillar-top"><span className="pillar-icon"><Icon size={28}/></span><span className="roman">{['I','II','III','IV','V','VI'][i]}</span></div>
+          <h3>{pillar.name}</h3><p>{pillar.motto}</p><div className="pillar-meta">{count} of {pillar.goals.length} tracked <ArrowUpRight size={13}/></div>
+        </button>;
+      })}</div>
+    </section>
+    <div className="dashboard-lower">
+      <section className="panel"><SectionHeading eyebrow="DAILY PRACTICE" title="Today's habits" action={<Action onClick={() => go('Habits')}>All habits</Action>}/>
+        <div className="habit-list">{model.habits.slice(0, 4).map(h => <HabitRow key={h.id} habit={h} checked={checked.includes(h.id)} onToggle={() => open('toggle', h.id)}/>)}</div>
+        <div className="subtle-line"><Flame size={15}/> {streak(model.history)} day activity streak</div>
+      </section>
+      <section className="panel philosophy-panel"><div className="eyebrow"><Quote size={14}/> PHILOSOPHY OF THE DAY</div>
+        <blockquote>{quote[0]}</blockquote><p>{quote[1]}</p>
+        <button className="text-link" onClick={() => go('Philosophy')}>Explore philosophy <ArrowUpRight size={15}/></button>
+      </section>
+    </div>
+    <div className="page-foot">{recorded} goal trackers updated · IMPERIUM / 2027</div>
+  </>;
+}
+export function GoalsView({ model, open, selected, setSelected }) {
+  const visible = selected ? pillars.filter(p => p.id === selected) : pillars;
+  return <><PageTitle kicker="THE SIX PILLARS" title="Goal trackers">Set targets, record progress and choose deadlines. Empty fields stay unrecorded.</PageTitle>
+    <div className="filter-row"><button className={!selected ? 'active-filter' : ''} onClick={() => setSelected('')}>All pillars</button>
+      {pillars.map(p => <button key={p.id} className={selected === p.id ? 'active-filter' : ''} onClick={() => setSelected(p.id)}>{p.short}</button>)}</div>
+    {visible.map(p => {
+      const Icon = pillarIcons[p.id];
+      return <section className="content-section" key={p.id}><SectionHeading eyebrow={p.motto} title={<><Icon size={23}/> {p.name}</>}/>
+        <div className="tracker-grid">{p.goals.map(([id, , , , detail]) => {
+          const g = model.goals[id], progress = goalProgress(g);
+          return <article className="tracker-card" key={id}><div className="tracker-top"><h3>{g.title}</h3><button className="small-icon" aria-label={'Edit ' + g.title} onClick={() => open('goal', id)}><Pencil size={15}/></button></div>
+            <p>{detail}</p><div className="tracker-value"><GoalValue goal={g}/><span>{progress === null ? '—' : progress + '%'}</span></div>
+            <div className="progress-track"><i style={{ width: (progress || 0) + '%' }}/></div>
+            <div className="tracker-foot">Target: {g.target === null ? 'Not set' : g.unit === 'USD' ? formatMoney(g.target) : g.target + ' ' + g.unit} · {g.deadline || 'No deadline'}</div>
+            <Action onClick={() => open('goal', id)}>Edit tracker</Action>
+          </article>;
+        })}</div></section>;
+    })}
+  </>;
+}
+export function HabitRow({ habit, checked, onToggle, count }) {
+  return <button className={'habit ' + (checked ? 'is-done' : '')} aria-pressed={checked} onClick={onToggle}>
+    <span className="check-box">{checked && <Check size={14}/>}</span><span className="habit-text"><strong>{habit.label}</strong>{count !== undefined && <small>{count} day streak</small>}</span>
+  </button>;
+}
+export function HabitsView({ model, open }) {
+  const [date, setDate] = useState(dayKey());
+  const checked = model.history[date] || [];
+  return <><PageTitle kicker="DAILY PRACTICE" title="Habit ledger">Log your routines by day. Streaks count consecutive days with a check.</PageTitle>
+    <div className="toolbar"><label>Log date <input type="date" value={date} max={dayKey()} onChange={e => setDate(e.target.value || dayKey())}/></label>
+      <Action onClick={() => open('habit') }><Plus size={15}/> Add habit</Action></div>
+    <section className="panel"><SectionHeading eyebrow="SELECTED DAY" title={checked.length + ' of ' + model.habits.length + ' complete'}/>
+      <div className="habit-list">{model.habits.map(h => <HabitRow key={h.id} habit={h} checked={checked.includes(h.id)} count={streak(model.history, h.id)} onToggle={() => open('toggle', { id: h.id, date })}/>)}</div>
+    </section></>;
+}
+export function JournalView({ model, open, trading = false }) {
+  const list = trading ? model.trades : model.journal;
+  return <>{trading ? <div className="trade-record-heading"><div><div className="eyebrow">TRADING RECORD</div><h2>Trading journal</h2>
+    <p>Record closed trade results and lessons. Profit and loss are separate from savings and future targets.</p></div>
+    <Action primary onClick={() => open('trade')}><Plus size={16}/> New trade</Action></div> :
+    <><PageTitle kicker="PERSONAL REFLECTION" title="Personal journal">Keep thoughts, lessons and observations in your local journal.</PageTitle>
+    <div className="toolbar"><Action primary onClick={() => open('journal')}><Plus size={16}/> New entry</Action></div></>}
+    {trading && <RealizedChart trades={model.trades}/>}
+    {!list.length && <Empty>No entries yet. Add your first {trading ? 'trade record' : 'reflection'}.</Empty>}
+    <div className="entry-list">{list.map(item => <article className="entry-card" key={item.id}>
+      <div className="tracker-top"><div className="eyebrow">{item.date || 'Previous entry'}</div><button className="small-icon" aria-label="Edit entry" onClick={() => open(trading ? 'trade' : 'journal', item.id)}><Pencil size={15}/></button></div>
+      {trading && <><h3>{item.title || 'Trade record'}</h3><div className="entry-tags"><span>Realized P/L: {item.pnl === null || item.pnl === '' ? 'Not entered' : formatMoney(Number(item.pnl))}</span><span>Emotion: {item.emotion || 'Not entered'}</span></div></>}
+      {item.text && <p>{item.text}</p>}{item.lessons && <p><strong>Lessons:</strong> {item.lessons}</p>}
+      {item.picture && <img className="entry-image" src={item.picture} alt="Trade screenshot"/>}
+    </article>)}</div></>;
+}
+export function ReviewsView({ model, open }) {
+  const [type, setType] = useState('weekly');
+  const [date, setDate] = useState(dayKey());
+  const key = type + ':' + periodKey(type, date);
+  const review = model.reviews[key];
+  return <><PageTitle kicker="REFLECT & ADJUST" title="Periodic reviews">Review your actions, lessons and priorities each week or month.</PageTitle>
+    <div className="filter-row">{['weekly','monthly'].map(t => <button key={t} className={t === type ? 'active-filter' : ''} onClick={() => setType(t)}>{t === 'weekly' ? 'Weekly' : 'Monthly'}</button>)}</div>
+    <div className="toolbar"><label>Period containing <input type="date" value={date} onChange={e => setDate(e.target.value || dayKey())}/></label></div>
+    <section className="panel"><SectionHeading eyebrow={type.toUpperCase() + ' REVIEW'} title={periodKey(type, date)} action={<Action onClick={() => open('review', key)}><Pencil size={14}/> {review ? 'Edit' : 'Write'}</Action>}/>
+      {review ? <div className="review-text"><p><strong>Wins</strong><br/>{review.wins || '—'}</p><p><strong>Lessons</strong><br/>{review.lessons || '—'}</p><p><strong>Next priorities</strong><br/>{review.next || '—'}</p></div> : <Empty>No review saved for this period.</Empty>}
+    </section></>;
+}
+export function BoardView({ model, open, inspiration }) {
+  return <><PageTitle kicker="VISUAL DIRECTION" title="Vision board">Collect your own images, intentions and quotes.</PageTitle>
+    {inspiration}
+    <section className="reward-feature">
+      <img src="/images/audi-r8.jpg" alt="Black Audi R8 V10 at night"/>
+      <div><div className="eyebrow">REWARDS · LONG TERM VISION</div><h2>Black Audi R8</h2>
+        <a href="https://commons.wikimedia.org/wiki/File:Audi_R8_V10_4S_FL_Matte_Black_(4).jpg" target="_blank" rel="noreferrer">Damian B Oh · CC BY-SA 4.0 ↗</a></div>
+    </section>
+    <div className="toolbar"><Action primary onClick={() => open('board')}><Plus size={16}/> Add board item</Action></div>
+    <div className="vision-grid">{model.board.map(item => <article className="vision-card" key={item.id}>
+      {item.picture ? <img src={item.picture} alt={item.title || 'Vision board image'}/> : <div className="vision-placeholder"><Ouroboros size={54}/></div>}
+      <div className="vision-card-body"><div className="tracker-top"><h3>{item.title || 'Intention'}</h3><button className="small-icon" aria-label="Edit board item" onClick={() => open('board', item.id)}><Pencil size={15}/></button></div>
+        {item.quote && <blockquote>{item.quote}</blockquote>}</div>
+    </article>)}</div>{!model.board.length && <Empty>Add a picture or quote to begin your board.</Empty>}
+  </>;
+}
+export function AchievementsView({ model, open }) {
+  const completed = Object.entries(model.goals).filter(([,g]) => goalProgress(g) === 100);
+  return <><PageTitle kicker="RECOGNITION" title="Achievements">Completed targets appear here automatically. Add personal milestones as they happen.</PageTitle>
+    <div className="toolbar"><Action primary onClick={() => open('milestone')}><Plus size={16}/> Add milestone</Action></div>
+    <div className="tracker-grid">{completed.map(([id,g]) => <article className="tracker-card" key={id}><Laurel size={32}/><h3>{g.title}</h3><p>Target reached</p></article>)}
+      {model.milestones.map(m => <article className="tracker-card" key={m.id}><div className="tracker-top"><Laurel size={32}/><button className="small-icon" onClick={() => open('milestone', m.id)} aria-label="Edit milestone"><Pencil size={15}/></button></div><h3>{m.title}</h3><p>{m.date}</p></article>)}</div>
+    {!completed.length && !model.milestones.length && <Empty>Your achievements will appear here when you reach a target or add a milestone.</Empty>}
+  </>;
+}
+export function PhilosophyView() {
+  return <><PageTitle kicker="PERSONAL CODE" title="Philosophy">Ideas and inspirations to return to as you build.</PageTitle>
+    <div className="quote-grid">{quotes.map(([text, meaning], i) => <article className="quote-card" key={text}><span className="eyebrow">CODE 0{i + 1}</span><blockquote>{text}</blockquote><p>{meaning}</p></article>)}</div>
+    <section className="panel content-section"><div className="eyebrow">INSPIRATIONS</div><h2>Figures of resolve</h2><p>Daiki Aomine · Kiyotaka Ayanokoji · Alexander the Great · Julius Caesar</p>
+      <div className="symbol-row"><span><MedicalMark/> Rod of Asclepius</span><span><Ouroboros/> Ouroboros</span><span><Laurel/> Laurel wreath</span></div>
+    </section>
+  </>;
+}

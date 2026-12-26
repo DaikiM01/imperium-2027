@@ -1,0 +1,154 @@
+.imperium .main { position: relative; }
+.imperium .sidebar > * { flex-shrink: 0; }
+.dashboard-quote {
+  display: flex; align-items: center; gap: 15px;
+  padding: 25px 145px 18px 0;
+  border-bottom: 1px solid #3b3429;
+}
+.quote-rule { width: 3px; align-self: stretch; background: linear-gradient(#aa4445, #c5a66c); flex: none; }
+.dashboard-quote blockquote {
+  margin: 0; font: 500 clamp(21px, 2.4vw, 36px)/1.23 'Playfair Display', Georgia, serif;
+  color: var(--ivory); letter-spacing: -.025em;
+}
+.dashboard-quote em { color: var(--gold); }
+.imperium .main:has(.dashboard-quote) > .topbar {
+  position: absolute; top: 20px; right: clamp(24px, 4vw, 70px);
+  height: 32px; border: 0; gap: 10px;
+}
+.imperium .main:has(.dashboard-quote) > .page-content { padding-top: 20px; }
+.quick-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
+.quick-links button {
+  display: flex; align-items: center; gap: 8px; text-align: left;
+  background: #1c1b18; color: #c5ad7d; border: 1px solid #3d362b; padding: 11px; font-size: 12px;
+}
+.quick-links button svg:last-child { margin-left: auto; }
+.quick-links button span { font: 12px Georgia, serif; }
+.archetype-grid, .library-grid { display: grid; gap: 12px; }
+.archetype-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.archetype-card, .book-card { border: 1px solid var(--line); background: linear-gradient(145deg,#22211e,#191918); }
+.archetype-portrait { height: 180px; overflow: hidden; background: #231b1a; }
+.archetype-portrait img { width: 100%; height: 100%; object-fit: cover; }
+.portrait-placeholder {
+  height: 100%; position: relative; display: grid; place-items: center; overflow: hidden;
+  color: #d0ad70; background: radial-gradient(ellipse at center, #49262a, #211b1a 70%);
+}
+.aomine .portrait-placeholder { background: radial-gradient(ellipse at center, #303444, #1b1b20 70%); }
+.ayanokoji .portrait-placeholder { background: radial-gradient(ellipse at center, #36352b, #1c1c19 70%); }
+.anakin .portrait-placeholder { background: radial-gradient(ellipse at center, #41252a, #1e1a1a 70%); }
+.portrait-placeholder svg { z-index: 1; }
+.portrait-rings, .portrait-rings::before, .portrait-rings::after {
+  position: absolute; border: 1px solid #bc986a44; border-radius: 50%;
+}
+.portrait-rings { width: 105px; height: 105px; }
+.portrait-rings::before, .portrait-rings::after { content: ''; inset: -12px; }
+.portrait-rings::after { inset: -24px; opacity: .5; }
+.portrait-placeholder span { position: absolute; bottom: 9px; font-size: 8px; letter-spacing: .15em; color: #ae9b83; }
+.archetype-body, .book-info { padding: 14px; }
+.archetype-body h3, .book-info h3, .reward-feature h2 {
+  font: 500 22px/1.2 'Playfair Display', Georgia, serif; margin: 6px 0;
+}
+.archetype-body p, .book-info p { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.archetype-body small { color: #b3a58e; font-size: 11px; }
+.archetype-body .outline-button { margin-top: 6px; }
+.image-credit { display: block; overflow-wrap: anywhere; }
+.library-progress {
+  display: flex; align-items: center; gap: 10px; padding: 15px;
+  border: 1px solid #4c4030; color: var(--gold); margin: 0 0 15px;
+  background: linear-gradient(110deg,#29231b,#191918);
+}
+.library-progress strong { font: 500 19px Georgia, serif; }
+.library-progress .progress-track { margin: 0 0 0 auto; width: min(35%, 240px); }
+.library-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.book-card { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0; padding: 12px; }
+.book-cover { align-self: start; background: #28231b; border: 1px solid #4e4130; display: block; }
+.book-cover img { display: block; width: 100%; aspect-ratio: 2/3; object-fit: contain; }
+.book-info { padding: 0 0 0 12px; min-width: 0; }
+.book-info h3 { font-size: 17px; margin: 5px 0 2px; }
+.book-info p { margin: 0 0 8px; font-size: 12px; }
+.book-status { display: grid; gap: 3px; font-size: 10px; color: #a99d89; }
+.book-status select { width: 100%; padding: 5px; font-size: 12px; }
+.book-actions { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: 7px; }
+.completion-check { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #d0bc94; }
+.imperium .completion-check input { accent-color: var(--gold); width: 16px; height: 16px; margin: 0; }
+.reading-percent, .source-note { color: #b4a48a; font-size: 12px; line-height: 1.5; }
+.imperium a { color: #d2b67b; }
+.book-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reward-feature {
+  position: relative; min-height: 230px; margin-bottom: 18px; overflow: hidden;
+  border: 1px solid #4d3e2b; background: #1b1917; display: flex; align-items: end;
+}
+.reward-feature img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 57%; }
+.reward-feature::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg,#151312e8,transparent 70%); pointer-events: none; }
+.reward-feature > div { position: relative; z-index: 1; padding: 20px; }
+.reward-feature a, .tesla-portrait a { font-size: 11px; }
+.tesla-intro { display: grid; grid-template-columns: minmax(130px, 220px) 1fr; gap: 24px; align-items: start; }
+.tesla-portrait img { width: 100%; display: block; filter: sepia(.12); border: 1px solid #544a38; }
+.tesla-portrait a { display: block; margin-top: 6px; }
+.tesla-intro p, .atmosphere-panel p { color: #c3bbac; font-size: 14px; line-height: 1.7; }
+.atmosphere-panel > svg, .tracker-card > svg { color: var(--gold); }
+.volume-control { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 13px; color: var(--gold); }
+.imperium .volume-control input { accent-color: var(--gold); padding: 0; width: min(220px, 40%); }
+.zone-tabs { margin-bottom: 20px; }
+.lab-banner {
+  display: flex; gap: 10px; align-items: center; padding: 13px 15px; color: #d5bb85;
+  border: 1px solid #56452d; border-left: 3px solid #9e3d40;
+  background: repeating-linear-gradient(90deg,#252018 0,#252018 31px,#30271b 32px);
+  font-size: 13px;
+}
+.lab-number { margin-left: auto; letter-spacing: .22em; font: 16px Georgia, serif; }
+.lab-tabs { margin: 15px 0 24px; }
+.document-form, .document-form label { display: grid; gap: 8px; }
+.document-form { gap: 15px; }
+.document-form label { color: #c1b59f; font-size: 13px; }
+.document-form textarea { width: 100%; resize: vertical; }
+.document-form button { justify-self: start; }
+.lab-editor { width: min(100%, 730px) !important; }
+.lab-editor textarea { width: 100%; resize: vertical; }
+.research-preview { color: #d5cebf; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.research-preview .katex-display { overflow-x: auto; overflow-y: hidden; }
+.table-wrap { overflow-x: auto; }
+.research-preview table { border-collapse: collapse; width: 100%; white-space: normal; margin: 8px 0; }
+.research-preview th, .research-preview td { border: 1px solid #4d4332; padding: 7px; text-align: left; }
+.research-preview th { color: #d8be88; }
+.compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.compare-grid label { display: grid; gap: 8px; align-content: start; color: var(--gold); font-size: 13px; }
+.compare-grid pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #d1c7b5; font: 12px/1.6 'SFMono-Regular', Consolas, monospace; }
+.lab-backup { border-top: 1px solid var(--line); margin-top: 25px; padding-top: 15px; color: #c4b69b; font-size: 13px; }
+.lab-backup p { color: var(--muted); }
+.lab-backup .toolbar { justify-content: start; }
+.import-label { cursor: pointer; position: relative; }
+.import-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.import-label:focus-within { outline: 2px solid var(--gold); }
+.backup-content { display: grid; gap: 14px; color: #c9bfad; font-size: 14px; line-height: 1.6; }
+.backup-content > button, .backup-content > label { justify-self: start; }
+@media (max-width: 1120px) {
+  .archetype-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .library-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .imperium .main:has(.dashboard-quote) > .topbar { right: 25px; }
+}
+@media (max-width: 900px) {
+  .dashboard-quote { padding-right: 110px; }
+  .imperium .main:has(.dashboard-quote) > .topbar { right: 19px; }
+  .quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .book-card { grid-template-columns: 70px minmax(0, 1fr); padding: 9px; }
+  .book-info { padding-left: 8px; }
+}
+@media (max-width: 700px) {
+  .dashboard-quote { padding: 17px 42px 14px 0; gap: 9px; }
+  .dashboard-quote blockquote { font-size: 22px; }
+  .imperium .main:has(.dashboard-quote) > .topbar { top: 15px; right: 0; }
+  .imperium .main:has(.dashboard-quote) > .topbar .mobile-brand,
+  .imperium .main:has(.dashboard-quote) > .topbar .today { display: none; }
+  .imperium .main:has(.dashboard-quote) > .page-content { padding-top: 14px; }
+  .archetype-portrait { height: 140px; }
+  .archetype-body { padding: 10px; }
+  .archetype-body h3 { font-size: 18px; }
+  .library-grid { grid-template-columns: 1fr; }
+  .book-card { grid-template-columns: 80px minmax(0, 1fr); padding: 12px; }
+  .book-info { padding-left: 12px; }
+  .tesla-intro { grid-template-columns: 1fr; gap: 12px; }
+  .tesla-portrait { max-width: 180px; }
+  .compare-grid { grid-template-columns: 1fr; }
+  .imperium .more-sheet { max-height: 70dvh; overflow-y: auto; }
+  .reward-feature { min-height: 190px; }
+}

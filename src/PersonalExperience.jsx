@@ -1,0 +1,181 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight, ArrowUpRight, Clock, ImagePlus } from 'lucide-react';
+import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personalQuotes } from './personalization';
+import { dayKey } from './data';
+import { readPicture } from './storage';
+import { newId } from './Editor';
+import { Laurel } from './ImperialArt';
+
+export function PhoenixMark({size = 48}) {
+  return <svg width={size} height={size} viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+    <path d="M40 70Q30 52 20 41L5 10Q27 19 37 42Q32 25 17 17 M40 70Q50 52 60 41L75 10Q53 19 43 42Q48 25 63 17 M40 70Q30 47 40 30Q50 47 40 70Z M40 30l-5-7 5-11 5 11-5 7 M13 24l17 22 M67 24L50 46 M24 48l10 12 M56 48L46 60"/>
+  </svg>;
+}
+export function PersonalEmblem({theme, size = 48}) {
+  return theme === 'phoenix' ? <PhoenixMark size={size}/> : <Laurel size={size}/>;
+}
+function EyeOverlay({eyes}) {
+  const ref = useRef(null);
+  const [size, setSize] = useState(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const image = new Image();
+    let active = true;
+    const measure = () => {
+      if (!active || !image.naturalWidth) return;
+      const w = el.clientWidth, h = el.clientHeight;
+      const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
+      setSize({width:image.naturalWidth*scale, height:image.naturalHeight*scale});
+    };
+    image.onload = measure; image.src = eyes.image;
+    const observer = new ResizeObserver(measure); observer.observe(el);
+    return () => { active = false; observer.disconnect(); };
+  }, [eyes.image]);
+  return <div ref={ref} className="eye-overlay">{size && <div className="eye-map" style={size}>
+    {['left','right'].map(side => <i key={side} className="eye-pupil" style={{
+      left:eyes[side+'X']+'%', top:eyes[side+'Y']+'%', width:eyes.radius+'%', aspectRatio:'1'
+    }}/>)}</div>}</div>;
+}
+export function AmbientBackground({prefs, page, reduced}) {
+  const layer = useRef(null);
+  const bg = backgroundFor(prefs, page);
+  useEffect(() => {
+    const el = layer.current;
+    if (!el || reduced || !prefs.effects || !window.matchMedia('(pointer: fine)').matches) return;
+    const move = e => {
+      el.style.setProperty('--pointer-x', ((e.clientX / innerWidth - .5) * prefs.motion * .3) + 'px');
+      el.style.setProperty('--pointer-y', ((e.clientY / innerHeight - .5) * prefs.motion * .3) + 'px');
+      el.style.setProperty('--light-x', e.clientX + 'px');
+      el.style.setProperty('--light-y', e.clientY + 'px');
+      el.style.setProperty('--gaze-x', (e.clientX / innerWidth * 2 - 1).toFixed(2));
+      el.style.setProperty('--gaze-y', (e.clientY / innerHeight * 2 - 1).toFixed(2));
+    };
+    const reset = () => { el.style.setProperty('--pointer-x','0px'); el.style.setProperty('--pointer-y','0px');
+      el.style.setProperty('--gaze-x','0'); el.style.setProperty('--gaze-y','0'); };
+    window.addEventListener('pointermove', move, {passive:true});
+    document.addEventListener('pointerleave', reset);
+    return () => { window.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', reset); reset(); };
+  }, [prefs.effects, prefs.motion, reduced]);
+  return <div ref={layer} className={'ambient-background ' + (prefs.effects && !reduced ? 'ambient-active' : '')} aria-hidden="true"
+    style={{'--bg-bright': prefs.brightness + '%', '--bg-blur': prefs.blur + 'px', '--bg-shade': prefs.darkness / 100, '--bg-overlay': prefs.overlay / 100}}>
+    <div className="ambient-image" style={{backgroundImage:'url(' + JSON.stringify(bg.image) + ')'}}>
+      {!reduced && prefs.effects && prefs.eyes?.imageId === bg.id && prefs.eyes.enabled && <EyeOverlay eyes={{...prefs.eyes, image:bg.image}}/>}
+    </div>
+    <div className="ambient-shade"/><div className="ambient-overlay"/>
+  </div>;
+}
+export function PersonalHome({prefs, go, model}) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+  const hour = now.getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const quotes = personalQuotes(prefs).selected;
+  const today = dayKey(now);
+  const done = model.history[today] || [];
+  const next = model.habits.find(h => !done.includes(h.id));
+  return <section className="personal-home">
+    <div className="home-orbit" aria-hidden="true"><PersonalEmblem theme={prefs.theme} size={86}/></div>
+    <div className="home-content">
+      <div className="system-kicker"><span/> {themes[prefs.theme].name.toUpperCase()} / PERSONAL SYSTEM</div>
+      <div className="home-clock"><strong>{now.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12:false})}</strong>
+        <span>{now.toLocaleDateString(undefined, {weekday:'long', month:'long', day:'numeric', year:'numeric'})}</span></div>
+      <h1>{greeting}{prefs.name || model.name ? ', ' + (prefs.name || model.name) : ', Master'}.</h1>
+      <p>{themes[prefs.theme].subtitle}</p>
+      <div className="home-quotes">{quotes.map(q => <blockquote key={q.id}>“{q.text}”<small>{q.credit}</small></blockquote>)}</div>
+      <div className="home-actions"><button className="gold-button" onClick={() => go('Overview')}>Enter dashboard <ArrowRight size={17}/></button>
+        <button className="outline-button" onClick={() => go('Habits')}>Daily priorities <ArrowUpRight size={15}/></button></div>
+      {next && <div className="home-next"><Clock size={14}/> Next practice · {next.label}</div>}
+    </div>
+  </section>;
+}
+export function PersonalizationView({prefs, update, reduced}) {
+  const [section, setSection] = useState('Home');
+  const [preview, setPreview] = useState(null);
+  const [message, setMessage] = useState('');
+  const [quoteText, setQuoteText] = useState('');
+  const [credit, setCredit] = useState('');
+  const all = [...builtInBackgrounds, ...prefs.gallery];
+  const quotes = personalQuotes(prefs).choices;
+  const patch = change => update(p => ({...p, ...change}));
+  async function upload(e) {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    try {
+      const image = await readPicture(file);
+      const item = {id:newId(), name:file.name, image};
+      update(p => ({...p, gallery:[...p.gallery, item]})); setPreview(item.id); setMessage('Image added to your gallery. Apply it to a section below.');
+    } catch (err) { setMessage(err.message); }
+  }
+  function toggleQuote(id) {
+    const ids = prefs.quoteIds.includes(id) ? prefs.quoteIds.filter(x => x !== id) : [...prefs.quoteIds, id].slice(0,2);
+    patch({quoteIds:ids});
+  }
+  function addQuote(e) {
+    e.preventDefault();
+    if (!quoteText.trim()) return;
+    const item = {id:newId(), text:quoteText.trim(), credit:credit.trim() || 'Personal quote'};
+    update(p => ({...p, customQuotes:[...(p.customQuotes || []),item], quoteIds:[item.id]}));
+    setQuoteText(''); setCredit('');
+  }
+  const previewBg = all.find(b => b.id === preview);
+  const uploadedPreview = prefs.gallery.find(b => b.id === preview);
+  const eyes = prefs.eyes?.imageId === preview ? prefs.eyes : {
+    imageId:preview, enabled:false, leftX:40, leftY:40, rightX:60, rightY:40, radius:1
+  };
+  const patchEyes = change => patch({eyes:{...eyes,...change}});
+  return <div className="personalization-view">
+    <div className="page-heading"><div className="eyebrow">PERSONAL SYSTEM</div><h1>Personalization</h1><p>Shape your local IMPERIUM experience.</p></div>
+    <section className="panel"><div className="eyebrow">IDENTITY</div><h2>Personal theme</h2>
+      <p>Theme selection changes this local workspace. It does not create a separate account.</p>
+      <div className="theme-options">{Object.entries(themes).map(([id,t]) => <button key={id} className={'theme-option ' + (prefs.theme === id ? 'selected' : '')}
+        aria-pressed={prefs.theme === id} onClick={() => update(p => p.theme === id ? p : ({
+          ...p, theme:id, themeQuoteIds:{...p.themeQuoteIds, [p.theme]:p.quoteIds},
+          quoteIds:p.themeQuoteIds[id] || ['theme']
+        }))}>
+        <PersonalEmblem theme={id} size={38}/><span><strong>{t.name}</strong><small>{t.description}</small></span></button>)}</div>
+      <label className="personal-field">Greeting name<input value={prefs.name} maxLength={40} onChange={e => patch({name:e.target.value})} placeholder="Your preferred name"/></label>
+    </section>
+    <section className="panel"><div className="eyebrow">PERSONAL CODE</div><h2>Signature quotes</h2><p>Choose up to two for Home.</p>
+      {quotes.map(q => <label className="quote-choice" key={q.id}><input type="checkbox" checked={prefs.quoteIds.includes(q.id)}
+        disabled={!prefs.quoteIds.includes(q.id) && prefs.quoteIds.length >= 2} onChange={() => toggleQuote(q.id)}/><span>{q.text}<small>{q.credit}</small></span></label>)}
+      <form className="personal-quote-form" onSubmit={addQuote}><input placeholder="Your quote" value={quoteText} onChange={e => setQuoteText(e.target.value)} required maxLength={300}/>
+        <input placeholder="Attribution (optional)" value={credit} onChange={e => setCredit(e.target.value)} maxLength={80}/><button className="outline-button">Add quote</button></form>
+    </section>
+    <section className="panel"><div className="eyebrow">ENVIRONMENT</div><h2>Background gallery</h2>
+      <label className="outline-button upload-background"><ImagePlus size={16}/> Upload image<input type="file" accept="image/*" onChange={upload}/></label>
+      <div className="background-gallery">{all.map(b => <button key={b.id} className={preview === b.id ? 'selected' : ''} onClick={() => setPreview(b.id)}>
+        <img src={b.image} alt=""/><span>{b.name}</span></button>)}</div>
+      {previewBg && <div className="background-preview" style={{backgroundImage:'url(' + JSON.stringify(previewBg.image) + ')'}}><span>Background preview</span></div>}
+      {uploadedPreview && <div className="eye-settings">
+        <label className="studio-toggle">Manual portrait eye movement<input type="checkbox" checked={eyes.enabled} onChange={e => patchEyes({enabled:e.target.checked})}/></label>
+        <small>Position each pupil on this image. Movement is subtle and disabled with reduced effects.</small>
+        <div className="eye-preview"><img src={uploadedPreview.image} alt="Portrait positioning preview"/>
+          {['left','right'].map(side => <i key={side} style={{left:eyes[side+'X']+'%', top:eyes[side+'Y']+'%'}}/>)}</div>
+        {[['leftX','Left eye horizontal'],['leftY','Left eye vertical'],['rightX','Right eye horizontal'],['rightY','Right eye vertical'],['radius','Pupil size']].map(([key,label]) =>
+          <label className="personal-slider" key={key}>{label}<input type="range" min={key === 'radius' ? .2 : 0} max={key === 'radius' ? 5 : 100} step={key === 'radius' ? .1 : .5}
+            value={eyes[key]} onChange={e => patchEyes({[key]:+e.target.value})}/><span>{eyes[key]}%</span></label>)}
+      </div>}
+      <div className="personal-apply"><label>Section<select value={section} onChange={e => setSection(e.target.value)}>{backgroundSections.map(s => <option key={s}>{s}</option>)}</select></label>
+        <button className="gold-button" disabled={!previewBg} onClick={() => { patch({backgrounds:{...prefs.backgrounds, [section]:preview}}); setMessage('Background applied to ' + section + '.'); }}>Apply background</button></div>
+      {message && <p role="status">{message}</p>}
+    </section>
+    <section className="panel"><div className="eyebrow">DISPLAY</div><h2>Motion & lighting</h2>
+      <label className="studio-toggle">Interactive lighting and parallax<input type="checkbox" checked={prefs.effects} onChange={e => patch({effects:e.target.checked})}/></label>
+      {reduced && <p>Reduced effects are active. Background motion is disabled.</p>}
+      {[['motion','Motion intensity'],['brightness','Brightness'],['darkness','Darkness'],['blur','Blur'],['overlay','Overlay intensity']].map(([key,label]) =>
+        <label className="personal-slider" key={key}>{label}<input type="range" min="0" max={key === 'blur' ? 20 : 100} value={prefs[key]} onChange={e => patch({[key]:Number(e.target.value)})}/><span>{prefs[key]}{key === 'blur' ? 'px' : '%'}</span></label>)}
+    </section>
+  </div>;
+}
+export function PersonalInspiration({prefs, model, open}) {
+  const figures = themes[prefs.theme].figures;
+  return <section className="personal-inspiration"><div className="eyebrow">{themes[prefs.theme].name.toUpperCase()} / ARCHETYPES</div>
+    <h2>Personal inspirations</h2><div className="personal-figures">{figures.map(([id,name,source,description]) =>
+      <article className="personal-figure" key={id}>
+        {model.archetypeImages?.[id]?.picture ? <img src={model.archetypeImages[id].picture} alt={'Portrait of ' + name}/> :
+          <div className="figure-symbol"><PersonalEmblem theme={id === 'phoenix' ? 'phoenix' : prefs.theme} size={38}/></div>}
+        <div><small>{source}</small><h3>{name}</h3><p>{description}</p>
+          <button className="text-link" onClick={() => open('archetype',id)}>Edit portrait <ArrowUpRight size={13}/></button></div>
+      </article>)}</div></section>;
+}
