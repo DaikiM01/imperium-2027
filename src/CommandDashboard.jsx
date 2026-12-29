@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, GraduationCap, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen } from 'lucide-react';
 import { pillars, quotes, dayKey, streak, goalProgress, formatMoney } from './data';
 import { pillarIcons } from './Views';
 import { PhoenixMark } from './PersonalExperience';
 import { themes } from './personalization';
-import { dailyHabitSummary, habitQualifies, habitValue, setHabitCompletion } from './habitModel';
+import { dailyHabitSummary, habitQualifies, habitValue, setHabitCompletion, toggleHabitCompletion } from './habitModel';
 import { deviceTimeZone, formatLocalTime } from './personalization';
 
 const point = (radius, angle) => {
@@ -62,11 +62,18 @@ function Objective({ id, goal, onClick }) {
 }
 
 function DailyHabit({ habit, model, today, updateModel }) {
+  const toggleLock = useRef(false);
   const value = habitValue(model.history, model.habitValues, today, habit);
   const done = habitQualifies(model.history, model.habitValues, today, habit);
   const setValue = next => updateModel(current => setHabitCompletion(current, habit.id, today, next));
-  if (habit.trackingType === 'boolean') return <button className={'priority-row ' + (done ? 'done' : '')}
-    aria-pressed={done} onClick={() => setValue(!done)}>
+  const toggle = () => {
+    if (toggleLock.current) return;
+    toggleLock.current = true;
+    window.setTimeout(() => { toggleLock.current = false; }, 350);
+    updateModel(current => toggleHabitCompletion(current, habit.id, today));
+  };
+  if (habit.trackingType === 'boolean') return <button type="button" className={'priority-row ' + (done ? 'done' : '')}
+    aria-pressed={done} onClick={toggle}>
     <span className="priority-check">{done && <Check size={13}/>}</span><span>{habit.label}</span>
     <small className="priority-action">{done ? 'Undo' : 'Complete'}</small>
   </button>;

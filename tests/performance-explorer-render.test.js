@@ -6,11 +6,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import react from '@vitejs/plugin-react';
 import { createServer } from 'vite';
 
-let vite,Behavior,performanceViewNames,renderPerformanceSection,DisciplineEmblem,CommandDashboard;
+let vite,Behavior,performanceViewNames,renderPerformanceSection,DisciplineEmblem,CommandDashboard,PayoutLedger;
 before(async()=>{
   vite=await createServer({root:process.cwd(),configFile:false,plugins:[react()],server:{middlewareMode:true,hmr:false},appType:'custom',logLevel:'error'});
   ({Behavior,performanceViewNames,renderPerformanceSection}=await vite.ssrLoadModule('/src/PerformanceExplorer.jsx'));
   ({DisciplineEmblem,CommandDashboard}=await vite.ssrLoadModule('/src/CommandDashboard.jsx'));
+  ({PayoutLedger}=await vite.ssrLoadModule('/src/PayoutLedger.jsx'));
 });
 after(async()=>{await vite?.close();});
 
@@ -62,4 +63,18 @@ test('mobile command center renders the matching Wolf and Phoenix emblems with a
   assert.match(html,/Read progress/);
   assert.match(html,/type=\"number\"/);
   assert.match(html,/0% of today/);
+});
+
+test('Payout Ledger and Prop Firms share a single total including preserved legacy records',()=>{
+  const planner={accounts:['Lucid Funded'],payouts:[{id:'old-planner-payout',account:'Lucid Funded',amount:3000,date:'2027-01-10'}]};
+  const settings={propEvents:[{id:'old-event',firm:'Lucid',account:'Funded B',opened:'2027-01-12',payout:1500,evaluationFee:100,activationFee:200}]};
+  const ledgerHtml=renderToStaticMarkup(React.createElement(PayoutLedger,{value:planner,legacyEvents:settings.propEvents,update:()=>{}}));
+  const propHtml=renderToStaticMarkup(renderPerformanceSection('Prop Firms',{...baseProps,planner,settings}));
+  assert.match(ledgerHtml,/Lucid/);
+  assert.match(ledgerHtml,/4,500/);
+  assert.match(ledgerHtml,/All transaction history/);
+  assert.match(ledgerHtml,/Payout/);
+  assert.match(ledgerHtml,/Expense/);
+  assert.match(propHtml,/4,200/);
+  assert.doesNotMatch(propHtml,/NaN|Infinity/);
 });

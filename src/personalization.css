@@ -108,6 +108,113 @@
 .performance-plot.rotatable svg:active { cursor: grabbing; }
 .performance-plot p { color: #a89980; font-size: 13px; }
 .payout-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #30271d; }
+.payout-ledger-panel { display:grid; gap:12px; min-width:0; overflow:hidden; }
+.payout-ledger-panel > h2 { margin-bottom:0; }
+.ledger-intro { margin:0; color:#a99c86; font-size:11px; line-height:1.55; }
+.ledger-summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:8px; }
+.ledger-summary-card { display:grid; gap:6px; min-width:0; padding:12px; border:1px solid #443721; border-radius:9px; background:linear-gradient(145deg,#17130dca,#080808d9); }
+.ledger-summary-card > span { color:#b99c60; font:9px var(--technical); letter-spacing:.1em; }
+.ledger-summary-card > strong { color:#e1c782; font:21px Georgia,serif; overflow-wrap:anywhere; }
+.ledger-summary-card > small { color:#a89d89; font-size:9px; }
+.ledger-empty-state { display:flex; align-items:center; gap:10px; min-height:52px; padding:10px 12px; border:1px dashed #423822; border-radius:8px; color:#aaa087; font-size:11px; }
+.ledger-empty-state svg { flex:none; color:#c5a059; }
+.ledger-firm-create { display:grid; grid-template-columns:minmax(0,1fr) 110px auto; align-items:end; gap:8px; padding:11px; border:1px solid #30291f; border-radius:9px; background:#090807b5; }
+.ledger-firm-create label,.ledger-form-grid label { display:grid; gap:5px; min-width:0; color:#b9aa87; font-size:10px; }
+.ledger-firm-create input,.ledger-form-grid input,.ledger-form-grid select,.ledger-form-grid textarea,.ledger-account-form input,.ledger-account-form select { min-width:0; width:100%; }
+.ledger-firm-create .outline-button { min-height:42px; }
+.payout-firm-list { display:grid; gap:8px; min-width:0; }
+.payout-firm-card { min-width:0; border:1px solid #413522; border-radius:9px; background:linear-gradient(125deg,#10100ee8,#080808e8); overflow:hidden; }
+.payout-firm-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:stretch; gap:8px; padding:8px; }
+.payout-firm-toggle { display:flex; align-items:center; gap:9px; min-width:0; min-height:54px; padding:6px 8px; border:0; border-radius:6px; color:#e2d4b4; background:transparent; text-align:left; }
+.payout-firm-toggle:hover { background:#c5a0590b; }
+.payout-firm-toggle:focus-visible,.payout-firm-actions button:focus-visible,.ledger-transaction-actions button:focus-visible { outline:2px solid #c5a059; outline-offset:2px; }
+.payout-firm-chevron { flex:none; color:#c5a059; }
+.payout-firm-title { display:grid; gap:4px; min-width:0; flex:1; }
+.payout-firm-title strong { color:#e1d3b4; font:17px Georgia,serif; overflow-wrap:anywhere; }
+.payout-firm-title small { color:#9e927c; font-size:9px; }
+.payout-firm-totals { display:grid; justify-items:end; gap:3px; max-width:210px; color:#dfc17b; font-size:12px; overflow-wrap:anywhere; }
+.payout-firm-actions { display:flex; align-items:center; gap:6px; }
+.payout-firm-actions .outline-button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:44px; padding:7px 10px; font-size:10px; white-space:nowrap; }
+.payout-firm-detail { display:grid; gap:10px; padding:0 12px 12px; }
+.payout-account-block { display:grid; gap:6px; padding:9px; border:1px solid #2b271f; border-radius:7px; background:#080807ba; }
+.ledger-section-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; color:#c8b477; font-size:11px; }
+.ledger-section-heading > small { color:#958b79; font-size:9px; text-align:right; }
+.ledger-section-heading .text-link { display:inline-flex; align-items:center; gap:3px; min-height:40px; }
+.payout-account-list { display:flex; flex-wrap:wrap; gap:6px; }
+.payout-account-list > span { display:grid; gap:3px; min-width:130px; padding:7px 9px; border:1px solid #3a3122; border-radius:6px; background:#13110d; }
+.payout-account-list b { color:#ddd0b1; font-size:10px; font-weight:500; overflow-wrap:anywhere; }
+.payout-account-list small { color:#a59776; font-size:9px; text-transform:capitalize; }
+.payout-account-totals { display:grid; gap:4px; color:#bba76e; font-size:9px; }
+.payout-account-totals > div { display:grid; grid-template-columns:minmax(0,1.2fr) repeat(3,minmax(0,1fr)); gap:5px; padding:6px 7px; border:1px solid #2d291f; border-radius:5px; color:#9f9685; }
+.payout-account-totals > div > span:first-child { color:#cbbd9e; overflow-wrap:anywhere; }
+.payout-account-totals > div > b { color:#d8c17a; font-weight:500; }
+.ledger-account-form { display:grid; grid-template-columns:minmax(0,1fr) 120px auto; gap:7px; align-items:center; }
+.ledger-account-form > button { min-height:42px; }
+.ledger-entry-form { display:grid; gap:9px; padding:11px; border:1px solid #776039; border-radius:8px; background:linear-gradient(140deg,#18140de8,#090908f2); box-shadow:0 0 18px #c5a0590d; }
+.ledger-form-heading { display:flex; align-items:center; justify-content:space-between; gap:9px; color:#e2d2aa; }
+.ledger-form-heading .text-link { min-height:40px; }
+.ledger-form-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.ledger-form-grid input,.ledger-form-grid select { min-height:42px; }
+.ledger-form-grid textarea { min-height:65px; resize:vertical; }
+.ledger-form-wide { grid-column:1/-1; }
+.ledger-entry-form > .gold-button { min-height:44px; justify-self:start; }
+.ledger-form-error { margin:0; color:#e49d9c; font-size:10px; }
+.payout-history-details { min-width:0; border:1px solid #30291f; border-radius:7px; background:#090908a8; }
+.payout-history-details > summary { display:flex; align-items:center; gap:7px; min-height:44px; padding:8px 10px; color:#cfbb82; font-size:10px; cursor:pointer; list-style:none; }
+.payout-history-details > summary::-webkit-details-marker { display:none; }
+.payout-history-details > summary::after { content:'+'; margin-left:auto; color:#b99b5b; }
+.payout-history-details[open] > summary::after { content:'−'; }
+.payout-history-details > summary > span { min-width:22px; padding:2px 6px; border:1px solid #413624; border-radius:99px; text-align:center; }
+.ledger-transaction { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:8px; padding:8px 10px; border-top:1px solid #25221d; }
+.ledger-transaction-copy { display:grid; gap:3px; min-width:0; }
+.ledger-transaction-copy > strong { color:#d8ccb0; font-size:10px; font-weight:500; }
+.ledger-transaction-copy > small { color:#988d78; font-size:9px; overflow-wrap:anywhere; }
+.ledger-transaction-copy > .ledger-notes { color:#aba18e; }
+.ledger-transaction-amount { color:#d6bf7d; font-size:11px; white-space:nowrap; }
+.ledger-transaction.expense .ledger-transaction-amount { color:#c9938b; }
+.ledger-transaction-actions { display:flex; align-items:center; gap:3px; }
+.ledger-transaction-actions .small-icon { min-width:40px; min-height:40px; }
+.ledger-empty-inline { margin:0; padding:8px 10px; color:#928873; font-size:10px; }
+.ledger-analytics-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+.ledger-analytics-block { display:grid; align-content:start; gap:8px; min-width:0; padding:11px; border:1px solid #30291f; border-radius:8px; background:#090908b8; }
+.ledger-currency-analysis h3,.ledger-month-history h3 { margin:4px 0; color:#dfc782; font:16px Georgia,serif; }
+.ledger-currency-analysis > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+.ledger-currency-analysis > div > span { display:grid; gap:4px; min-width:0; padding:7px; border:1px solid #26231d; border-radius:5px; color:#958c7b; font-size:9px; }
+.ledger-currency-analysis > div > span > strong { color:#d0c2a1; font-size:10px; overflow-wrap:anywhere; }
+.ledger-month-history > div { display:grid; gap:3px; padding:7px 0; border-top:1px solid #25221d; }
+.ledger-month-history > div > span { color:#a79c86; font-size:9px; }
+.ledger-month-history > div > strong { color:#d7bf7e; font-size:9px; }
+.ledger-firm-comparison { display:grid; gap:5px; margin-top:8px; color:#d4bf83; font-size:10px; }
+.ledger-firm-comparison > div { display:grid; grid-template-columns:1fr; gap:3px; padding:8px; border:1px solid #2d281f; border-radius:6px; color:#9e947f; font-size:9px; }
+.ledger-firm-comparison > div > b { color:#d9c47e; font-weight:500; }
+.ledger-all-history > .payout-history-details > .ledger-all-rows { padding:0 8px 8px; }
+.ledger-all-rows h3 { margin:9px 4px 2px; color:#cbb477; font:13px Georgia,serif; }
+.ledger-disclaimer { display:block; color:#918977; font-size:9px; line-height:1.5; }
+@media (max-width:760px) {
+  .ledger-analytics-grid { grid-template-columns:1fr; }
+  .payout-firm-heading { grid-template-columns:1fr; }
+  .payout-firm-actions { justify-content:flex-end; }
+  .ledger-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:480px) {
+  .ledger-firm-create { grid-template-columns:minmax(0,1fr) 74px; }
+  .ledger-firm-create > button { grid-column:1/-1; width:100%; }
+  .payout-firm-heading { padding:6px; }
+  .payout-firm-toggle { gap:6px; padding:5px; }
+  .payout-firm-title strong { font-size:15px; }
+  .payout-firm-totals { max-width:120px; font-size:10px; }
+  .payout-firm-actions { display:grid; grid-template-columns:1fr 1fr; }
+  .payout-firm-actions .outline-button { padding:6px; }
+  .payout-firm-detail { padding:0 7px 8px; }
+  .payout-account-totals > div { grid-template-columns:1fr 1fr; }
+  .ledger-form-grid { grid-template-columns:1fr 1fr; gap:7px; }
+  .ledger-form-wide { grid-column:1/-1; }
+  .ledger-account-form { grid-template-columns:minmax(0,1fr) 90px; }
+  .ledger-account-form > button { grid-column:1/-1; width:100%; }
+  .ledger-transaction { grid-template-columns:minmax(0,1fr) auto; }
+  .ledger-transaction-actions { grid-column:1/-1; justify-content:flex-end; }
+  .ledger-summary-card > strong { font-size:19px; }
+}
 @media (max-width: 900px) {
   .personal-figures { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

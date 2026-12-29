@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyHabitSummary, deleteHabit, habitPeriodSummary, habitQualifies, habitStreak, normalizeHabit, reorderHabit, restoreDeletedHabit, saveHabit, setHabitCompletion, setHabitStatus } from '../src/habitModel.js';
+import { adjustHabitValue, dailyHabitSummary, deleteHabit, habitPeriodSummary, habitQualifies, habitStreak, normalizeHabit, reorderHabit, restoreDeletedHabit, saveHabit, setHabitCompletion, setHabitStatus, toggleHabitCompletion } from '../src/habitModel.js';
 
 const base = { habits: [normalizeHabit({ id: 'gym', label: 'Gym' }), normalizeHabit({ id: 'read', label: 'Read' })], history: { '2027-01-01': ['read'] } };
 
@@ -71,4 +71,27 @@ test('daily command center summary only counts scheduled active habits and suppo
   assert.equal(summary.total, 2);
   assert.equal(summary.percent, 50);
   assert.deepEqual(dailyHabitSummary({ habits: [] }, '2026-06-02'), { habits: [], completed: 0, total: 0, percent: null });
+});
+
+test('binary habit completion can be toggled through the shared model and reversed', () => {
+  const habit = normalizeHabit({ id: 'focus', label: 'Focus', trackingType: 'boolean' });
+  const base = { habits: [habit], history: {}, habitValues: {} };
+  const completed = toggleHabitCompletion(base, 'focus', '2027-01-08');
+  assert.equal(habitQualifies(completed.history, completed.habitValues, '2027-01-08', habit), true);
+  const undone = toggleHabitCompletion(completed, 'focus', '2027-01-08');
+  assert.equal(habitQualifies(undone.history, undone.habitValues, '2027-01-08', habit), false);
+});
+
+test('numeric habit controls adjust progress without toggling and only qualify at target', () => {
+  const habit = normalizeHabit({ id: 'pages', label: 'Reading', trackingType: 'number', target: 20, unit: 'pages' });
+  const base = { habits: [habit], history: {}, habitValues: {} };
+  const started = adjustHabitValue(base, 'pages', '2027-01-08', 1, 5);
+  assert.equal(started.habitValues['2027-01-08'].pages, 5);
+  assert.equal(habitQualifies(started.history, started.habitValues, '2027-01-08', habit), false);
+  const reached = adjustHabitValue(started, 'pages', '2027-01-08', 3, 5);
+  assert.equal(reached.habitValues['2027-01-08'].pages, 20);
+  assert.equal(habitQualifies(reached.history, reached.habitValues, '2027-01-08', habit), true);
+  const undone = setHabitCompletion(reached, 'pages', '2027-01-08', 0);
+  assert.equal(habitQualifies(undone.history, undone.habitValues, '2027-01-08', habit), false);
+  assert.equal(toggleHabitCompletion(undone, 'pages', '2027-01-08'), undone);
 });
