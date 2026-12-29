@@ -1,5 +1,6 @@
 import { attemptPlayback, greetingFor, greetings } from './audioModel.js';
 import { getAudioFile } from './storage.js';
+import { signedPrivateAudioUrl } from './privateAudioStorage.js';
 
 // Recordings must be original or licensed. Device voices are explicitly selected previews.
 export const stewardProfiles = {
@@ -7,21 +8,29 @@ export const stewardProfiles = {
   feminine: { label: 'Feminine · warm', recordings: {} },
 };
 const recordingUrls = new Map();
+const cloudRecordingUrls = new Map();
 let recording = null;
-export function prepareSteward(ids) {
+let currentComplete = () => {};
+export function prepareSteward(ids, cloudPaths = {}) {
   let active = true;
   const owned = [];
   for (const id of new Set(ids.filter(Boolean))) {
     getAudioFile(id).then(file => {
       if (!active || !file?.blob) return;
       const url = URL.createObjectURL(file.blob);
-      recordingUrls.set(id, url); owned.push([id,url]);
+      recordingUrls.set(id, url); owned.push([recordingUrls, id, url]);
+    }).catch(() => {});
+  }
+  for (const path of new Set(Object.values(cloudPaths).filter(Boolean))) {
+    signedPrivateAudioUrl(path).then(url => {
+      if (!active) return;
+      cloudRecordingUrls.set(path, url); owned.push([cloudRecordingUrls, path, url]);
     }).catch(() => {});
   }
   return () => {
     active = false;
-    for (const [id,url] of owned) {
-      if (recordingUrls.get(id) === url) recordingUrls.delete(id);
+    for (const [map, key, url] of owned) {
+      if (map.get(key) === url) map.delete(key);
       URL.revokeObjectURL(url);
     }
   };
@@ -29,36 +38,44 @@ export function prepareSteward(ids) {
 export function stopSteward() {
   if (recording) { recording.pause(); recording = null; }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  const complete = currentComplete; currentComplete = () => {}; complete();
 }
 export function hasStewardRecording(profile, context = 'welcome') {
   return Boolean(stewardProfiles[profile]?.recordings[context]);
 }
-export function playSteward(config, context, volume, onError) {
+export function playSteward(config, context, volume, onError, lifecycle = {}) {
   stopSteward();
+  lifecycle.onStart?.();
+  let finished = false;
+  const finish = () => { if (finished) return; finished = true; if (currentComplete === finish) currentComplete = () => {}; lifecycle.onEnd?.(); };
+  currentComplete = finish;
   const line = greetingFor(config, context);
   const lineKey = Object.entries(greetings).find(([, text]) => text === line)?.[0] || 'welcome';
   const id = lineKey === 'welcome' ? config.recordings?.[config.profile] : '';
-  const source = (id && recordingUrls.get(id)) || stewardProfiles[config.profile]?.recordings[lineKey];
+  const cloudPath = lineKey === 'welcome' ? config.cloudRecordings?.[config.profile] : '';
+  const source = (id && recordingUrls.get(id)) || (cloudPath && cloudRecordingUrls.get(cloudPath)) || stewardProfiles[config.profile]?.recordings[lineKey];
   if (source) {
     recording = new Audio(source);
     recording.volume = Math.max(0, Math.min(1, volume * config.volume / 100));
     recording.playbackRate = config.rate;
-    attemptPlayback(recording).then(result => { if (result !== 'playing') onError('Voice playback was blocked. Try Replay.'); });
+    recording.onended = finish; recording.onerror = finish;
+    attemptPlayback(recording).then(result => { if (result !== 'playing') { onError('Voice playback was blocked. Try Replay.'); finish(); } });
     return true;
   }
-  if (id) { onError('The selected recording is unavailable or still loading. Try Replay.'); return false; }
+  if ((id || cloudPath) && !config.deviceVoices?.[config.profile]) { onError('The selected recording is unavailable or still loading. Try Replay.'); finish(); return false; }
   if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
-    onError('No recording is selected and speech preview is unavailable.'); return false;
+    onError('No recording is selected and speech preview is unavailable.'); finish(); return false;
   }
   const uri = config.deviceVoices?.[config.profile];
   const voice = uri && window.speechSynthesis.getVoices().find(v => v.voiceURI === uri);
   if (!voice) {
-    onError('Add an original or licensed greeting, or select a device voice for preview.'); return false;
+    onError('Add an original or licensed greeting, or select a device voice for preview.'); finish(); return false;
   }
   const utterance = new SpeechSynthesisUtterance(line);
   utterance.lang = voice.lang; utterance.volume = Math.max(0, Math.min(1, volume * config.volume / 100));
   utterance.rate = config.rate; utterance.voice = voice;
-  utterance.onerror = event => { if (!['canceled','interrupted'].includes(event.error)) onError('The browser could not play the speech preview.'); };
+  utterance.onend = finish;
+  utterance.onerror = event => { if (!['canceled','interrupted'].includes(event.error)) onError('The browser could not play the speech preview.'); finish(); };
   window.speechSynthesis.speak(utterance);
   return true;
 }

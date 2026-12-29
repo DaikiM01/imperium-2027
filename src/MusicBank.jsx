@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Upload, Star, Link2, Trash2, Search, Music2, Play, Plus } from 'lucide-react';
 import { audioSections, assignSectionTrack, isPlayable, playlistForSection, supportedMusicLink } from './audioModel';
-import { putAudioFile, deleteAudioFile } from './storage';
+import { getAudioFile, putAudioFile, deleteAudioFile } from './storage';
+import { privateAudioSyncEnabled, privateAudioUsage, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
 import { inspectAudio } from './audioWaveform';
 import { newId } from './Editor';
 import { SectionHeading } from './Views';
@@ -44,9 +45,16 @@ function TrackTags({ track, change }) {
 export function MusicBank({ config, update, player }) {
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [tag, setTag] = useState('');
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false), [removeId, setRemoveId] = useState('');
-  const [newLabel, setNewLabel] = useState('');
+  const [newLabel, setNewLabel] = useState(''), [newArtist, setNewArtist] = useState('');
+  const [syncing, setSyncing] = useState(''), [usage, setUsage] = useState(null);
   const tags = [...new Set(config.tracks.flatMap(t => t.tags || []))].sort();
-  const visible = config.tracks.filter(t => (t.name + ' ' + (t.tags || []).join(' ')).toLowerCase().includes(query.toLowerCase()) &&
+  useEffect(() => {
+    if (!privateAudioSyncEnabled) return;
+    let active = true;
+    privateAudioUsage().then(value => { if (active) setUsage(value); }).catch(error => { if (active) setMessage(error.message); });
+    return () => { active = false; };
+  }, []);
+  const visible = config.tracks.filter(t => (t.name + ' ' + (t.artist || '') + ' ' + (t.tags || []).join(' ')).toLowerCase().includes(query.toLowerCase()) &&
     (filter === 'all' || filter === 'favorites' && t.favorite || filter === 'playable' && isPlayable(t) || filter === 'catalog' && !isPlayable(t)) &&
     (!tag || t.tags?.includes(tag)));
   const change = (id, fn) => update(c => ({ ...c, tracks: c.tracks.map(t => t.id === id ? fn(t) : t) }));
@@ -59,17 +67,33 @@ export function MusicBank({ config, update, player }) {
       if (player.track === key) player.stop();
       await putAudioFile({ id: key, blob: file });
       const details = await inspectAudio(file);
-      if (id) change(id, t => ({ ...t, peaks: undefined, duration: undefined, ...details, hasFile: true }));
-      else update(c => ({ ...c, tracks: [...c.tracks, { id: key, name: file.name.replace(/\.[^.]+$/, ''),
-        hasFile: true, favorite: false, tags: [], links: [], volume: 100, ...details }] }));
+      if (id) change(id, t => ({ ...t, peaks: undefined, duration: undefined, ...details, hasFile: true, cloudSyncedAt: null, localUpdatedAt: Date.now() }));
+      else update(c => ({ ...c, tracks: [...c.tracks, { id: key, name: file.name.replace(/\.[^.]+$/, ''), artist: '',
+        hasFile: true, favorite: false, tags: [], links: [], volume: 100, localUpdatedAt: Date.now(), ...details }] }));
       setMessage('Licensed audio saved on this device.');
     } catch { setMessage('Could not save this audio file.'); }
     finally { setBusy(false); }
+  }
+  async function syncToAccount(track) {
+    if (!privateAudioSyncEnabled) { setMessage('Cross-device audio sync is disabled until the private Storage migration and direct two-account tests pass. Your local file is unchanged.'); return; }
+    setSyncing(track.id); setMessage('');
+    try {
+      const local = await getAudioFile(track.id);
+      if (!local?.blob) throw new Error('The local original is unavailable on this device.');
+      const uploaded = await uploadPrivateAudio(local.blob, track.id, 'audio');
+      change(track.id, current => ({ ...current, storagePath: uploaded.path, cloudSyncedAt: Date.now(), cloudSize: uploaded.size }));
+      if (track.storagePath && track.storagePath !== uploaded.path) await removePrivateAudio(track.storagePath).catch(() => {});
+      setMessage('Audio synced to this authenticated account. The local original remains on this device.');
+      setUsage(await privateAudioUsage());
+    } catch (error) { setMessage(error.message || 'Private audio sync failed.'); }
+    finally { setSyncing(''); }
   }
   async function remove(id) {
     if (removeId !== id) { setRemoveId(id); return; }
     try {
       if (player.track === id) player.stop();
+      const track = config.tracks.find(item => item.id === id);
+      if (privateAudioSyncEnabled && track?.storagePath) await removePrivateAudio(track.storagePath);
       await deleteAudioFile(id);
       update(c => ({ ...c, tracks: c.tracks.filter(t => t.id !== id),
         playlists: c.playlists.map(p => ({ ...p, trackIds: p.trackIds.filter(t => t !== id) })),
@@ -80,17 +104,19 @@ export function MusicBank({ config, update, player }) {
   }
   return <section className="music-bank">
     <SectionHeading eyebrow="PERSONAL MEDIA LIBRARY" title="Music bank"/>
-    <p className="source-note">Catalog labels are preserved as supplied. Attach a licensed file to make a record playable. External links open separately.</p>
+    <p className="source-note">Catalog labels are preserved as supplied. Attach a licensed file to make a record playable. External links open separately.
+      {privateAudioSyncEnabled ? usage ? ` Private account storage: ${usage.files} files · ${(usage.bytes / (1024 * 1024)).toFixed(1)} MiB.` : ' Checking private account storage…' : ' Cross-device sync is prepared but remains disabled until its Storage policies pass direct account-isolation tests.'}</p>
     <label className="upload-control"><Upload size={16}/> Upload audio<input type="file" accept="audio/*" disabled={busy}
       onChange={e => { const file = e.target.files[0]; e.target.value = ''; attach(file); }}/></label>
     <form className="bank-add" onSubmit={e => {
       e.preventDefault();
       if (!newLabel.trim()) return;
-      update(c => ({ ...c, tracks: [...c.tracks, { id: newId(), name: newLabel.trim(), hasFile: false,
+      update(c => ({ ...c, tracks: [...c.tracks, { id: newId(), name: newLabel.trim(), artist: newArtist.trim(), hasFile: false,
         favorite: false, tags: [], links: [], volume: 100 }] }));
-      setNewLabel('');
+      setNewLabel(''); setNewArtist('');
     }}>
-      <input aria-label="New catalog label" placeholder="New catalog label" value={newLabel} onChange={e => setNewLabel(e.target.value)} required/>
+      <input aria-label="New song name" placeholder="Song name" value={newLabel} onChange={e => setNewLabel(e.target.value)} required/>
+      <input aria-label="Artist" placeholder="Artist (optional)" value={newArtist} onChange={e => setNewArtist(e.target.value)}/>
       <button className="outline-button"><Plus size={15}/> Add record</button>
     </form>
     <div className="bank-filters">
@@ -105,19 +131,21 @@ export function MusicBank({ config, update, player }) {
     {message && <p role="status" className="source-note">{message}</p>}
     <div className="bank-list">{visible.map(track => <article className="bank-track" key={track.id}>
       <div className="bank-track-head"><span className="bank-icon"><Music2 size={18}/></span>
-        <div><h3>{track.name}</h3><small>{isPlayable(track) ? 'Local audio file' : 'Catalog · no playable file'}</small></div>
+        <div><h3>{track.name}</h3><small>{track.artist ? track.artist + ' · ' : ''}{track.storagePath && track.cloudSyncedAt ? 'Synced to private account' : isPlayable(track) ? 'Playable on this device' : 'Catalog · no playable file'}</small></div>
         {isPlayable(track) && <button className="icon-control" aria-label={'Play ' + track.name} onClick={() => player.playTrack(track.id)}><Play size={16}/></button>}
         <button className={'icon-control ' + (track.favorite ? 'is-favorite' : '')} aria-label={'Favorite ' + track.name} aria-pressed={!!track.favorite}
           onClick={() => change(track.id, t => ({ ...t, favorite: !t.favorite }))}><Star size={17}/></button>
       </div>
       <details><summary>Manage track</summary>
-        <label>Track label<input value={track.name} onChange={e => { const name = e.target.value; change(track.id, t => ({ ...t, name })); }}/></label>
+        <label>Track name<input value={track.name} onChange={e => { const name = e.target.value; change(track.id, t => ({ ...t, name })); }}/></label>
+        <label>Artist<input value={track.artist || ''} onChange={e => { const artist = e.target.value; change(track.id, t => ({ ...t, artist })); }}/></label>
         <TrackTags track={track} change={fn => change(track.id, fn)}/>
         <label className="studio-volume">Track volume<input type="range" min="0" max="100" value={track.volume ?? 100}
           onChange={e => { const volume = Number(e.target.value); change(track.id, t => ({ ...t, volume })); }}/><output>{track.volume ?? 100}%</output></label>
         <label className="upload-control"><Upload size={15}/> {isPlayable(track) ? 'Replace audio file' : 'Attach licensed audio'}
           <input type="file" accept="audio/*" disabled={busy} onChange={e => { const file = e.target.files[0]; e.target.value = ''; attach(file, track.id); }}/></label>
         {isPlayable(track) && <Waveform track={track}/>}
+        {track.hasFile !== false && <><button type="button" className="outline-button" disabled={!privateAudioSyncEnabled || syncing === track.id} onClick={() => syncToAccount(track)}>{syncing === track.id ? 'Syncing audio…' : track.storagePath && track.cloudSyncedAt ? 'Sync changes to account' : 'Sync to account'}</button>{syncing === track.id && <progress aria-label="Audio upload in progress"/>}</>}
         <TrackLinks track={track} change={fn => change(track.id, fn)}/>
         <details><summary>Assign to sections</summary><div className="section-assignments">{audioSections.map(section =>
           <label className="studio-toggle" key={section}>{section}<input type="checkbox"

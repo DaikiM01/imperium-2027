@@ -92,6 +92,7 @@ body { background: #050505; }
 @keyframes command-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes command-pop { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: translateX(0); } }
 
+.mobile-command-intro, .mobile-command-quick-actions { display: none; }
 .command-heading, .command-section-title, .console-intro {
   display: flex; justify-content: space-between; align-items: flex-end; gap: 16px;
 }
@@ -265,9 +266,12 @@ body { background: #050505; }
   .telemetry-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .system-brand small { display: none; }
 }
+@media (min-width: 701px) {
+  .priorities-panel .priority-list > .priority-row:nth-child(n+5) { display: none; }
+}
 @media (max-width: 700px) {
   .command-rail { display: none; }
-  .imperium .main { margin: 0; padding: 0 15px calc(185px + env(safe-area-inset-bottom)); }
+  .imperium .main { margin: 0; padding: env(safe-area-inset-top) 15px calc(82px + env(safe-area-inset-bottom)); }
   .imperium-quote { min-height: 34px; padding: 8px 0 3px; gap: 5px; }
   .imperium-quote blockquote { font-size: 12px; }
   .imperium-quote > span { width: 10px; }
@@ -281,8 +285,28 @@ body { background: #050505; }
   .command-heading h1, .console-intro h1, .imperium .page-heading h1 { font-size: 35px; }
   .command-heading p, .console-intro p { font-size: 13px; }
   .command-date { margin-top: 9px; font-size: 9px; }
+  .mobile-command-intro { display: flex; align-items: center; gap: 13px; margin: 2px 0 20px; padding: 15px; border: 1px solid #463820; border-radius: 12px; background: linear-gradient(125deg,#17130edb,#080808ee); box-shadow: inset 0 1px #c5a05919; }
+  .mobile-command-intro .discipline-emblem { flex: none; color: var(--gold); filter: drop-shadow(0 0 12px #c5a05930); }
+  .mobile-command-intro .discipline-emblem svg { display: block; }
+  .mobile-command-intro > div { display: grid; gap: 4px; min-width: 0; }
+  .mobile-command-intro .system-kicker { font-size: 9px; }
+  .mobile-command-intro .system-kicker i { width: 6px; height: 6px; border-radius: 50%; background: #9a2638; box-shadow: 0 0 8px #9a2638a0; }
+  .mobile-command-intro strong { color: #f1e8d7; font: 500 22px/1.1 Georgia,serif; }
+  .mobile-command-intro time { color: #a99d88; font-size: 11px; }
   .command-grid { grid-template-columns: 1fr; gap: 9px; }
-  .radar-panel { grid-column: 1; grid-row: 1; min-height: 0; }
+  .radar-panel { grid-column: 1; grid-row: auto; min-height: 0; order: 1; }
+  .priorities-panel { order: 2; }
+  .objectives-panel { order: 3; }
+  .mobile-command-quick-actions { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; margin: 12px 0 20px; }
+  .mobile-command-quick-actions button { min-width: 0; min-height: 52px; display: grid; justify-items: center; align-content: center; gap: 5px; padding: 7px 2px; border: 1px solid #493b27; border-radius: 9px; background: #11100de8; color: #ddc58f; font-size: 10px; }
+  .mobile-command-quick-actions svg { color: #c5a059; }
+  .priority-number-row { gap: 8px; flex-wrap: wrap; }
+  .priority-number-label { flex: 1 1 100%; display: grid; min-width: 0; }
+  .priority-number-row input { width: 72px; min-height: 40px; padding: 7px; background: #0b0a09; border: 1px solid #493b27; color: #eee4d2; border-radius: 5px; }
+  .priority-number-row .priority-action { min-height: 40px; padding: 7px 10px; border: 1px solid #604d2f; border-radius: 5px; background: #18140e; color: #e0c27e; }
+  .priority-action { margin-left: auto; color: #bb9d63; font-size: 10px; }
+  .discipline-percent { color: #a99d88; text-align: center; font-size: 11px; margin: 0 0 2px; }
+
   .command-radar { width: 214px; }
   .command-panel { min-height: 0; padding: 15px; }
   .priorities-panel { grid-column: 1; }

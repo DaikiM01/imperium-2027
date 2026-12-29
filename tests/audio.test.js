@@ -76,3 +76,15 @@ test('workspace restore accepts embedded audio and rejects invalid files', async
   assert.equal(await restored.audioFiles[0].blob.text(), 'example');
   assert.throws(() => parseWorkspaceBackup({ ...backup, audioFiles: [{ id: 'x', type: 'text/plain', data: '' }] }));
 });
+
+
+test('audio normalization adds requested playlists without replacing account playlists or assignments', () => {
+  const custom = { id: 'custom', name: 'Personal set', trackIds: ['owned-track'] };
+  const source = { ...defaultAudio(), playlists: [custom], sectionPlaylists: { ...defaultAudio().sectionPlaylists, Atmosphere: 'custom' } };
+  const normalized = normalizeAudio(source);
+  assert.equal(normalized.playlists.find(p => p.id === 'custom').trackIds[0], 'owned-track');
+  assert.ok(['Trading', 'Focus', 'Journaling', 'Meditation', 'Morning Routine', 'Motivation', 'Night']
+    .every(name => normalized.playlists.some(p => p.name === name)));
+  assert.equal(normalized.sectionPlaylists.Atmosphere, 'custom');
+  assert.deepEqual(normalized.tracks.map(t => t.id), source.tracks.map(t => t.id));
+});

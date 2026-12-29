@@ -20,20 +20,24 @@ const defaultMapping = {
   'The Mind of Tesla': 'profile:stillness', Atmosphere: 'profile:ambience',
 };
 export const greetings = {
+  hello: 'Hello, Master.',
   welcome: 'Welcome back, Master.',
-  morning: 'Good morning, Master. Shall we begin?',
+  morning: 'Good morning, Master.',
+  afternoon: 'Good afternoon, Master.',
+  evening: 'Good evening, Master.',
+  objectives: 'Your objectives await.',
+  completed: 'All daily objectives completed. Excellent work, Master.',
   review: 'Welcome back, Master. Let us review the day.',
   milestone: 'Another milestone accomplished, Master.',
   weekly: 'Your weekly report is ready, Master.',
 };
 // Labels are supplied by the user. No recordings or links are inferred.
 export const catalogLabels = [
-  'Two — Faced Purc', 'mist — EsDeekid', 'Hier encore — Charles Aznavour',
+  'Two — Faced Purc', 'Mist — EsDeekid', 'Hier encore — Charles Aznavour',
   '24 songs — xtcash', 'Lovesong — Adele', 'What if — notdavid',
-  'Talk to you — Anotr', 'on 2nite — silva', 'Patch baseline club vibe — artist/version to confirm',
-  'Moonlight sonata — recording to choose', 'floating in reverie — artist to confirm',
-  'Requiem D-Minor — recording to choose', 'Swan Lake suits — recording to choose',
-  'Second waltz — recording to choose', 'Не виновен//привет милый — Skilluuu',
+  'Talk to you — ANOTR', 'On 2nite — Silva', 'Patch — Baseline / Club',
+  'Moonlight Sonata', 'Floating in Reverie', 'Requiem in D minor',
+  'Swan Lake Suite', 'Second Waltz', 'Не виновен//привет милый — Skilluuu',
 ];
 function catalogTracks() {
   return catalogLabels.map((name, i) => ({
@@ -41,7 +45,7 @@ function catalogTracks() {
     favorite: false, tags: [], links: [],
   }));
 }
-export const isPlayable = track => Boolean(track && track.hasFile !== false);
+export const isPlayable = track => Boolean(track && (track.hasFile !== false || track.storagePath && track.cloudSyncedAt));
 export function playableIds(config, playlistId) {
   if (playlistId?.startsWith('single:')) {
     const id = playlistId.slice(7);
@@ -74,6 +78,13 @@ export function defaultAudio() {
     playlists: [
       ...atmosphereProfiles.map(p => ({ id: p.playlistId, name: p.id === 'inner' ? 'Inner Mind · Personal journal' : p.name, trackIds: [] })),
       { id: 'trading-journal', name: 'Inner Mind · Trading journal', trackIds: [] },
+      { id: 'vault-trading', name: 'Trading', trackIds: [] },
+      { id: 'vault-focus', name: 'Focus', trackIds: [] },
+      { id: 'vault-journaling', name: 'Journaling', trackIds: [] },
+      { id: 'vault-meditation', name: 'Meditation', trackIds: [] },
+      { id: 'vault-morning', name: 'Morning Routine', trackIds: [] },
+      { id: 'vault-motivation', name: 'Motivation', trackIds: [] },
+      { id: 'vault-night', name: 'Night', trackIds: [] },
     ],
     profilePlaylists: Object.fromEntries(atmosphereProfiles.map(p => [p.id, p.playlistId])),
     sectionPlaylists: { ...defaultMapping },
@@ -82,7 +93,7 @@ export function defaultAudio() {
     navigationEffects: false, achievementEffects: false, navigationTrack: '', achievementTrack: '',
     voice: { enabled: false, volume: 65, rate: .92, greeting: 'welcome', intro: false,
       profile: 'masculine', deviceVoices: { masculine: '', feminine: '' }, frequency: 'session', milestones: false, weekly: false,
-      trigger: 'entry', recordings: { masculine: '', feminine: '' },
+      trigger: 'entry', recordings: { masculine: '', feminine: '' }, cloudRecordings: { masculine: '', feminine: '' },
       timeGreetings: { morning: 'morning', afternoon: 'welcome', evening: 'review' } },
   };
 }
@@ -94,8 +105,10 @@ export function normalizeAudio(value) {
   return { ...base, ...value, voice: { ...base.voice, ...value?.voice,
     deviceVoices: { ...base.voice.deviceVoices, ...value?.voice?.deviceVoices },
     recordings: { ...base.voice.recordings, ...value?.voice?.recordings },
+    cloudRecordings: { ...base.voice.cloudRecordings, ...value?.voice?.cloudRecordings },
     timeGreetings: { ...base.voice.timeGreetings, ...value?.voice?.timeGreetings } },
     catalogVersion: 1, tracks: migrated,
+    playlists: value?.playlists ? [...value.playlists, ...base.playlists.filter(p => !value.playlists.some(existing => existing.id === p.id))] : base.playlists,
     profilePlaylists: { ...base.profilePlaylists, ...value?.profilePlaylists },
     sectionPlaylists: { ...base.sectionPlaylists, ...value?.sectionPlaylists } };
 }

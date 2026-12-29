@@ -5,7 +5,8 @@ import { newId } from './Editor';
 import { PageTitle } from './Views';
 import { MusicBank, Waveform } from './MusicBank';
 import { Laurel } from './ImperialArt';
-import { putAudioFile } from './storage';
+import { getAudioFile, putAudioFile } from './storage';
+import { privateAudioSyncEnabled, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
 
 function Toggle({ label, checked, onChange }) {
   return <label className="studio-toggle"><span>{label}</span><input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)}/></label>;
@@ -13,14 +14,17 @@ function Toggle({ label, checked, onChange }) {
 function Volume({ label, value, onChange }) {
   return <label className="studio-volume"><span>{label}</span><input type="range" min="0" max="100" value={value} onChange={e => onChange(Number(e.target.value))}/><output>{value}%</output></label>;
 }
-export function AudioDock({ config, update, player, section, go }) {
+export function AudioDock({ config, update, player, section, go, moreOpen = false }) {
   const [expanded, setExpanded] = useState(false);
   useEffect(() => { if (player.notice) setExpanded(true); }, [player.notice]);
+  useEffect(() => { if (moreOpen) setExpanded(false); }, [moreOpen]);
+  const previousSection = React.useRef(section);
+  useEffect(() => { if (previousSection.current !== section) { previousSection.current = section; setExpanded(false); } }, [section]);
   const list = player.playlist?.startsWith('single:') ? { id: player.playlist, name: 'Single track' } :
     config.playlists.find(p => p.id === player.playlist) || playlistForSection(config, section);
   const track = config.tracks.find(t => t.id === player.track);
   const toggleMute = () => update(c => ({ ...c, muted: !c.muted }));
-  return <aside className={'audio-dock ' + (expanded ? 'expanded' : '')} aria-label="Persistent audio player">
+  return <>{expanded && <button type="button" className="dock-backdrop" aria-label="Close atmosphere player" onClick={() => setExpanded(false)}/>}<aside className={'audio-dock ' + (expanded ? 'expanded' : '')} aria-label="Persistent audio player">
     {expanded && <div className="dock-details">
       <div className="dock-heading"><strong>Atmosphere player</strong><button className="icon-control" onClick={() => setExpanded(false)} aria-label="Collapse player"><X size={16}/></button></div>
       <label>Playlist<select value={list?.id || ''} onChange={e => player.play(e.target.value, null, true)}>
@@ -47,7 +51,7 @@ export function AudioDock({ config, update, player, section, go }) {
       <button className="icon-control dock-skip" onClick={player.skip} disabled={!player.track} aria-label="Skip track"><SkipForward size={17}/></button>
       <button className="icon-control dock-expand" onClick={() => setExpanded(!expanded)} aria-label={expanded ? 'Collapse player' : 'Expand player'}>{expanded ? <ChevronDown size={16}/> : <ChevronUp size={16}/>}</button>
     </div>
-  </aside>;
+  </aside></>;
 }
 export function AtmosphereStudio({ config, update, player, initialTab = 'Profiles' }) {
   const [tab, setTab] = useState(initialTab);
@@ -75,6 +79,20 @@ export function AtmosphereStudio({ config, update, player, initialTab = 'Profile
       update(c => ({...c, voice:{...c.voice, recordings:{...c.voice.recordings, [profile]:id}}}));
       setMessage('Original or licensed greeting saved on this device.');
     } catch { setMessage('The recording could not be saved.'); }
+  }
+  async function syncGreeting(profile) {
+    if (!privateAudioSyncEnabled) { setMessage('Cross-device voice sync is disabled until the private Storage migration and direct two-account tests pass. The local recording is unchanged.'); return; }
+    const id = config.voice.recordings[profile];
+    if (!id) { setMessage('Choose a local original or licensed greeting first.'); return; }
+    try {
+      const local = await getAudioFile(id);
+      if (!local?.blob) throw new Error('The local greeting is unavailable on this device.');
+      const uploaded = await uploadPrivateAudio(local.blob, id, 'voice');
+      const oldPath = config.voice.cloudRecordings?.[profile];
+      voice({ cloudRecordings: { ...config.voice.cloudRecordings, [profile]: uploaded.path } });
+      if (oldPath && oldPath !== uploaded.path) await removePrivateAudio(oldPath).catch(() => {});
+      setMessage('Greeting synced to this authenticated account. The local original remains on this device.');
+    } catch (error) { setMessage(error.message || 'Private greeting sync failed.'); }
   }
   function addPlaylist(e) {
     e.preventDefault();
@@ -109,13 +127,17 @@ export function AtmosphereStudio({ config, update, player, initialTab = 'Profile
         <button className="outline-button"><Plus size={15}/> Create</button></form>
       <label>Choose playlist{playlistSelect(selected, setSelected)}</label>
       {list && <><label>Playlist name<input value={list.name} onChange={e => changeList(p => ({ ...p, name: e.target.value }))}/></label>
+        <div className="playlist-order-actions"><button className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === 0} onClick={() => update(c => { const items = [...c.playlists], i = items.findIndex(p => p.id === selected); [items[i - 1], items[i]] = [items[i], items[i - 1]]; return { ...c, playlists: items }; })}><ChevronUp size={15}/> Move playlist up</button>
+          <button className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === config.playlists.length - 1} onClick={() => update(c => { const items = [...c.playlists], i = items.findIndex(p => p.id === selected); [items[i + 1], items[i]] = [items[i], items[i + 1]]; return { ...c, playlists: items }; })}><ChevronDown size={15}/> Move playlist down</button></div>
         <p className="source-note">Select tracks from your sound bank. Playback follows the order shown.</p>
         {config.tracks.map(t => <Toggle key={t.id} label={t.name} checked={list.trackIds.includes(t.id)}
           onChange={checked => changeList(p => ({ ...p, trackIds: checked ? [...p.trackIds, t.id] : p.trackIds.filter(id => id !== t.id) }))}/>)}
-        <ol className="track-order">{list.trackIds.map((id, i) => <li key={id}>{config.tracks.find(t => t.id === id)?.name}
+        <ol className="track-order">{list.trackIds.map((id, i) => <li key={id}><span>{config.tracks.find(t => t.id === id)?.name}</span>
           <button className="icon-control" disabled={!i} aria-label="Move track up" onClick={() => changeList(p => {
             const ids = [...p.trackIds]; [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return { ...p, trackIds: ids };
-          })}><ChevronUp size={15}/></button></li>)}</ol>
+          })}><ChevronUp size={15}/></button><button className="icon-control" disabled={i === list.trackIds.length - 1} aria-label="Move track down" onClick={() => changeList(p => {
+            const ids = [...p.trackIds]; [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; return { ...p, trackIds: ids };
+          })}><ChevronDown size={15}/></button></li>)}</ol>
         <button className="outline-button" onClick={() => player.play(list.id, null, true)}><Play size={15}/> Play playlist</button></>}
     </section>}
     {tab === 'Automation' && <div className="studio-grid">
@@ -140,16 +162,17 @@ export function AtmosphereStudio({ config, update, player, initialTab = 'Profile
     </div>}
     {tab === 'The Steward' && <section className="studio-card steward-card"><div className="eyebrow"><Mic size={15}/> OPTIONAL VOICE</div>
       <h2>The Steward</h2><blockquote>“Welcome back, Master.”</blockquote>
-      <p>Upload an original or licensed recording of “Welcome back, Master.” for each style. No natural voice recordings are bundled. Device speech is an optional, device-dependent preview.</p>
+      <p>Upload an original or licensed recording for each style. No natural voice recordings are bundled. Device speech is an optional, device-dependent preview. Audio sync remains gated until Storage ownership tests pass.</p>
       <Toggle label="Enable welcome voice" checked={config.voice.enabled} onChange={enabled => voice({ enabled })}/>
       <label>Voice profile<select value={config.voice.profile} onChange={e => voice({ profile: e.target.value })}>
         <option value="masculine">Masculine · refined</option><option value="feminine">Feminine · warm</option></select></label>
       {['masculine','feminine'].map(profile => <div className="voice-profile-controls" key={profile}>
         <strong>{profile === 'masculine' ? 'Masculine' : 'Feminine'} greeting</strong>
-        <small>{config.voice.recordings[profile] ? 'Recording saved locally' : 'No recording selected'}</small>
+        <small>{config.voice.recordings[profile] ? config.voice.cloudRecordings?.[profile] ? 'Original saved locally and synced privately' : 'Recording saved locally' : config.voice.cloudRecordings?.[profile] ? 'Synced private recording' : 'No recording selected'}</small>
         <label className="outline-button upload-background">Add licensed recording<input type="file" accept="audio/*" onChange={e => addGreeting(e, profile)}/></label>
         <button className="outline-button" disabled={config.muted || config.silent} onClick={() => player.previewVoice(profile)}>Preview {profile}</button>
-        {config.voice.recordings[profile] && <button className="text-link" onClick={() => voice({recordings:{...config.voice.recordings,[profile]:''}})}>Detach recording</button>}
+        {(config.voice.recordings[profile] || config.voice.cloudRecordings?.[profile]) && <button className="outline-button" disabled={!privateAudioSyncEnabled} onClick={() => syncGreeting(profile)}>Sync greeting to account</button>}
+        {config.voice.recordings[profile] && <button className="text-link" onClick={() => voice({recordings:{...config.voice.recordings,[profile]:''}})}>Detach local recording</button>}
       </div>)}
       {message && <p role="status">{message}</p>}
       <label>Device preview voice<select value={config.voice.deviceVoices[config.voice.profile]} onChange={e =>
