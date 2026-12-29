@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Archive, ChevronDown, ChevronRight, Pencil, Plus, ReceiptText, Trash2, WalletCards } from 'lucide-react';
 import { dayKey } from './data';
-import { addEventTransactions, deleteLedgerRecord, formatLedgerAmount, getPayoutLedgerAnalytics, normalizePayoutLedger, persistPayoutLedger, upsertLedgerRecord } from './payoutLedgerModel.js';
+import { addEventTransactions, deleteLedgerRecord, formatLedgerAmount, getPayoutLedgerAnalytics, normalizePayoutLedger, persistPayoutLedger, renamePayoutFirm, upsertLedgerRecord } from './payoutLedgerModel.js';
 
 const newRecordId = prefix => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`}`;
 const amountNumber = value => value === '' || value == null ? NaN : Number(value);
@@ -91,7 +91,7 @@ function TransactionRow({ item, kind, onEdit, onDelete }) {
   </article>;
 }
 
-export function PayoutLedger({ value = {}, legacyEvents = [], update }) {
+export function PayoutLedger({ value = {}, legacyEvents = [], update, updateLegacyEvents }) {
   const [ledger, change] = useLedger(value, legacyEvents, update);
   const analytics = useMemo(() => getPayoutLedgerAnalytics(ledger), [ledger]);
   const [firmName, setFirmName] = useState('');
@@ -99,6 +99,8 @@ export function PayoutLedger({ value = {}, legacyEvents = [], update }) {
   const [expanded, setExpanded] = useState({});
   const [form, setForm] = useState(null);
   const [accountDraft, setAccountDraft] = useState(null);
+  const [firmEdit, setFirmEdit] = useState(null);
+  const [firmEditError, setFirmEditError] = useState('');
   const firms = ledger.firms;
 
   function addFirm(event) {
@@ -110,6 +112,19 @@ export function PayoutLedger({ value = {}, legacyEvents = [], update }) {
   }
   function saveRecord(kind, record) {
     change(current => upsertLedgerRecord(current, kind === 'payout' ? 'payouts' : 'expenses', record));
+  }
+  function saveFirmName(event) {
+    event.preventDefault();
+    if (!firmEdit) return;
+    const name = firmEdit.name.trim();
+    if (!name) { setFirmEditError('Enter a firm name.'); return; }
+    if (firms.some(item => item.id !== firmEdit.id && item.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      setFirmEditError('A firm with this name already exists. Choose a distinct name; records will not be merged.'); return;
+    }
+    const oldName = firms.find(item => item.id === firmEdit.id)?.name;
+    change(current => renamePayoutFirm(current, firmEdit.id, name));
+    if (oldName && updateLegacyEvents) updateLegacyEvents(events => (Array.isArray(events) ? events : []).map(item => item?.firm === oldName ? { ...item, firm: name } : item));
+    setFirmEdit(null); setFirmEditError('');
   }
   function removeRecord(kind, record) {
     const label = kind === 'payout' ? 'payout' : 'expense';
@@ -162,8 +177,9 @@ export function PayoutLedger({ value = {}, legacyEvents = [], update }) {
       const firmForm = form && (form.firmId === firm.id || !form.firmId && form.record?.firmName === firm.name);
       return <article className="payout-firm-card" key={firm.id}>
         <div className="payout-firm-heading"><button type="button" className="payout-firm-toggle" aria-expanded={!!expanded[firm.id]} onClick={() => setExpanded(current => ({ ...current, [firm.id]: !current[firm.id] }))}><span className="payout-firm-chevron">{expanded[firm.id] ? <ChevronDown size={17}/> : <ChevronRight size={17}/>}</span><span className="payout-firm-title"><strong>{firm.name}</strong><small>{rows.accounts.length} account{rows.accounts.length === 1 ? '' : 's'} · {rows.payouts.filter(item => item.status === 'received').length} received</small></span><span className="payout-firm-totals">{summary.length ? summary.map(row => <strong key={row.currency}>{formatLedgerAmount(row.amount, row.currency)}</strong>) : <strong>—</strong>}</span></button>
-          <div className="payout-firm-actions"><button type="button" className="outline-button" onClick={() => { setExpanded(current => ({ ...current, [firm.id]: true })); setForm({ kind: 'payout', firmId: firm.id }); }}><Plus size={14}/> Payout</button><button type="button" className="outline-button" onClick={() => { setExpanded(current => ({ ...current, [firm.id]: true })); setForm({ kind: 'expense', firmId: firm.id }); }}><Plus size={14}/> Expense</button></div>
+          <div className="payout-firm-actions"><button type="button" className="outline-button firm-rename-trigger" aria-label={`Edit ${firm.name} name`} onClick={() => { setFirmEdit({ id: firm.id, name: firm.name }); setFirmEditError(''); }}><Pencil size={13}/><span>Edit name</span></button><button type="button" className="outline-button" onClick={() => { setExpanded(current => ({ ...current, [firm.id]: true })); setForm({ kind: 'payout', firmId: firm.id }); }}><Plus size={14}/> Payout</button><button type="button" className="outline-button" onClick={() => { setExpanded(current => ({ ...current, [firm.id]: true })); setForm({ kind: 'expense', firmId: firm.id }); }}><Plus size={14}/> Expense</button></div>
         </div>
+        {firmEdit?.id === firm.id && <form className="firm-rename-form" onSubmit={saveFirmName}><label>Firm display name<input autoFocus required maxLength="80" value={firmEdit.name} onChange={event => { setFirmEdit(current => ({ ...current, name: event.target.value })); setFirmEditError(''); }}/></label><button type="submit" className="gold-button">Save name</button><button type="button" className="text-link" onClick={() => { setFirmEdit(null); setFirmEditError(''); }}>Cancel</button>{firmEditError && <p role="alert">{firmEditError}</p>}</form>}
         {(expanded[firm.id] || firmForm) && <div className="payout-firm-detail">
           <div className="payout-account-block"><div className="ledger-section-heading"><strong>Accounts</strong><button type="button" className="text-link" onClick={() => setAccountDraft(current => current?.firmId === firm.id ? null : { firmId: firm.id, label: '', kind: 'funded' })}><Plus size={13}/> Add account</button></div>
             {rows.accounts.length ? <div className="payout-account-list">{rows.accounts.map(account => <span key={account.id}><b>{account.label}</b><small>{account.kind} · {account.status}</small></span>)}</div> : <p className="ledger-empty-inline">No accounts added under this firm.</p>}

@@ -97,6 +97,7 @@ export function defaultAudio() {
     voice: { enabled: false, volume: 65, rate: .92, greeting: 'welcome', intro: false,
       profile: 'masculine', deviceVoices: { masculine: '', feminine: '' }, frequency: 'session', milestones: false, weekly: false,
       trigger: 'entry', recordings: { masculine: '', feminine: '' }, cloudRecordings: { masculine: '', feminine: '' },
+      bank: { masculine: [], feminine: [] }, rotationMode: 'daily', rotationState: {}, fixedRecordingIds: { masculine: '', feminine: '' }, rememberChoice: false, silent: false,
       timeGreetings: { morning: 'morning', afternoon: 'welcome', evening: 'review', night: 'night' } },
   };
 }
@@ -147,6 +148,115 @@ function normalizeAudioPlaylists(value) {
     };
   });
 }
+function normalizeVoiceEntries(value) {
+  if (!Array.isArray(value)) return [];
+  const used = new Set();
+  return value.filter(isRecord).map((raw, index) => {
+    const id = normalizeRecordId(raw.id, 'voice-recording', index, used);
+    return {
+      ...raw,
+      id,
+      name: String(raw.name || `Recording ${index + 1}`).trim() || `Recording ${index + 1}`,
+      transcript: typeof raw.transcript === 'string' ? raw.transcript : '',
+      audioId: String(raw.audioId || raw.fileId || ''),
+      cloudPath: String(raw.cloudPath || ''),
+      favorite: Boolean(raw.favorite),
+      enabled: raw.enabled !== false,
+      order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : index,
+      createdAt: String(raw.createdAt || ''),
+      legacy: Boolean(raw.legacy),
+    };
+  }).sort((a, b) => a.order - b.order);
+}
+
+function normalizeVoiceBank(value, recordings) {
+  const source = isRecord(value) ? value : {};
+  const bank = { masculine: normalizeVoiceEntries(source.masculine), feminine: normalizeVoiceEntries(source.feminine) };
+  // Keep legacy single-recording uploads available in the editable bank without
+  // moving or deleting their IndexedDB file.
+  for (const profile of ['masculine', 'feminine']) {
+    const audioId = String(recordings?.[profile] || '');
+    if (audioId && !bank[profile].some(entry => entry.audioId === audioId)) {
+      bank[profile].push({ id: `legacy-greeting-${profile}`, name: 'Existing welcome recording', transcript: '', audioId,
+        cloudPath: '', favorite: false, enabled: true, order: bank[profile].length, createdAt: '', legacy: true });
+    }
+  }
+  return bank;
+}
+
+export function localCalendarDay(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function upsertStewardRecording(voice = {}, profile, entry) {
+  if (!['masculine', 'feminine'].includes(profile) || !isRecord(entry)) return voice;
+  const bank = isRecord(voice.bank) ? voice.bank : {};
+  const current = normalizeVoiceEntries(bank[profile]);
+  const exists = current.some(item => item.id === entry.id);
+  const next = exists ? current.map(item => item.id === entry.id ? { ...item, ...entry } : item)
+    : [...current, { ...entry, order: current.length }];
+  return { ...voice, bank: { ...bank, [profile]: next.map((item, order) => ({ ...item, order })) } };
+}
+
+export function deleteStewardRecording(voice = {}, profile, id) {
+  if (!['masculine', 'feminine'].includes(profile)) return voice;
+  const bank = isRecord(voice.bank) ? voice.bank : {};
+  const current = normalizeVoiceEntries(bank[profile]);
+  const entry = current.find(item => item.id === id);
+  if (!entry) return voice;
+  return { ...voice, bank: { ...bank, [profile]: current.filter(item => item.id !== id).map((item, order) => ({ ...item, order })) },
+    recordings: entry.audioId && voice.recordings?.[profile] === entry.audioId ? { ...voice.recordings, [profile]: '' } : voice.recordings };
+}
+
+export function moveStewardRecording(voice = {}, profile, id, offset) {
+  if (!['masculine', 'feminine'].includes(profile) || !Number.isInteger(offset)) return voice;
+  const bank = isRecord(voice.bank) ? voice.bank : {};
+  const current = normalizeVoiceEntries(bank[profile]);
+  const index = current.findIndex(item => item.id === id), target = index + offset;
+  if (index < 0 || target < 0 || target >= current.length) return voice;
+  [current[index], current[target]] = [current[target], current[index]];
+  return { ...voice, bank: { ...bank, [profile]: current.map((item, order) => ({ ...item, order })) } };
+}
+
+export function selectStewardRecording(voice = {}, profile = 'masculine', dateKey = localCalendarDay(), randomValue = Math.random()) {
+  const bank = isRecord(voice.bank) ? voice.bank : {};
+  const records = normalizeVoiceEntries(bank[profile]);
+  const eligible = records.filter(item => item.enabled && (item.audioId || item.cloudPath));
+  if (!eligible.length) return { recording: null, rotationState: voice.rotationState || {} };
+  const mode = ['daily', 'random', 'fixed'].includes(voice.rotationMode) ? voice.rotationMode : 'daily';
+  const state = isRecord(voice.rotationState) ? voice.rotationState : {};
+  const previous = isRecord(state[profile]) ? state[profile] : {};
+  let recording;
+  if (mode === 'fixed') {
+    const fixedId = isRecord(voice.fixedRecordingIds) ? voice.fixedRecordingIds[profile] : '';
+    const favorites = eligible.filter(item => item.favorite);
+    recording = favorites.find(item => item.id === fixedId) || favorites[0] || null;
+    if (!recording) return { recording: null, rotationState: state };
+  } else if (mode === 'daily' && previous.date === dateKey) {
+    recording = eligible.find(item => item.id === previous.recordingId) || null;
+  }
+  if (!recording) {
+    let pool = eligible;
+    if (eligible.length > 1 && previous.recordingId) {
+      const withoutPrevious = eligible.filter(item => item.id !== previous.recordingId);
+      if (withoutPrevious.length) pool = withoutPrevious;
+    }
+    let index;
+    if (mode === 'daily') {
+      const source = `${profile}:${dateKey}`;
+      let hash = 2166136261;
+      for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
+      index = (hash >>> 0) % pool.length;
+    } else {
+      const value = Number.isFinite(Number(randomValue)) ? Math.max(0, Math.min(.999999999, Number(randomValue))) : 0;
+      index = Math.floor(value * pool.length);
+    }
+    recording = pool[index] || pool[0];
+  }
+  const nextState = { ...state, [profile]: { date: dateKey, recordingId: recording.id } };
+  return { recording, rotationState: nextState };
+}
+
 export function normalizeAudio(value) {
   const base = defaultAudio();
   const source = isRecord(value) ? value : {};
@@ -161,12 +271,18 @@ export function normalizeAudio(value) {
   const inputRecordings = isRecord(inputVoice.recordings) ? inputVoice.recordings : {};
   const inputCloudRecordings = isRecord(inputVoice.cloudRecordings) ? inputVoice.cloudRecordings : {};
   const inputTimeGreetings = isRecord(inputVoice.timeGreetings) ? inputVoice.timeGreetings : {};
+  const inputRotationState = isRecord(inputVoice.rotationState) ? inputVoice.rotationState : {};
+  const inputFixedRecordingIds = isRecord(inputVoice.fixedRecordingIds) ? inputVoice.fixedRecordingIds : {};
+  const inputBank = isRecord(inputVoice.bank) ? inputVoice.bank : {};
   const profilePlaylists = isRecord(source.profilePlaylists) ? source.profilePlaylists : {};
   const sectionPlaylists = isRecord(source.sectionPlaylists) ? source.sectionPlaylists : {};
   return { ...base, ...source, voice: { ...base.voice, ...inputVoice,
     deviceVoices: { ...base.voice.deviceVoices, ...inputDeviceVoices },
     recordings: { ...base.voice.recordings, ...inputRecordings },
     cloudRecordings: { ...base.voice.cloudRecordings, ...inputCloudRecordings },
+    bank: normalizeVoiceBank(inputBank, { ...base.voice.recordings, ...inputRecordings }),
+    rotationState: { ...base.voice.rotationState, ...inputRotationState },
+    fixedRecordingIds: { ...base.voice.fixedRecordingIds, ...inputFixedRecordingIds },
     timeGreetings: { ...base.voice.timeGreetings, ...inputTimeGreetings } },
     catalogVersion: 1, tracks, playlists,
     profilePlaylists: { ...base.profilePlaylists, ...profilePlaylists },
