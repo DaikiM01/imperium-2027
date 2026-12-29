@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Clock, ImagePlus } from 'lucide-react';
-import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personalQuotes } from './personalization';
+import { ArrowRight, ArrowUpRight, Clock, ImagePlus, Trash2 } from 'lucide-react';
+import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personalQuotes, deviceTimeZone, formatLocalTime, removeUploadedBackground } from './personalization';
 import { dayKey } from './data';
 import { readPicture } from './storage';
 import { newId } from './Editor';
@@ -78,7 +78,7 @@ export function PersonalHome({prefs, go, model}) {
     <div className="home-orbit" aria-hidden="true"><PersonalEmblem theme={prefs.theme} size={86}/></div>
     <div className="home-content">
       <div className="system-kicker"><span/> {themes[prefs.theme].name.toUpperCase()} / PERSONAL SYSTEM</div>
-      <div className="home-clock"><strong>{now.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12:false})}</strong>
+      <div className="home-clock"><strong>{formatLocalTime(now, prefs.timeFormat)}</strong>
         <span>{now.toLocaleDateString(undefined, {weekday:'long', month:'long', day:'numeric', year:'numeric'})}</span></div>
       <h1>{greeting}{prefs.name || model.name ? ', ' + (prefs.name || model.name) : ', Master'}.</h1>
       <p>{themes[prefs.theme].subtitle}</p>
@@ -125,7 +125,7 @@ export function PersonalizationView({prefs, update, reduced}) {
   };
   const patchEyes = change => patch({eyes:{...eyes,...change}});
   return <div className="personalization-view">
-    <div className="page-heading"><div className="eyebrow">PERSONAL SYSTEM</div><h1>Personalization</h1><p>Shape your local IMPERIUM experience.</p></div>
+    <div className="page-heading"><div className="eyebrow">PERSONAL SYSTEM</div><h1>Personalization</h1><p>Set account-wide display preferences and follow this device’s local clock.</p></div>
     <section className="panel"><div className="eyebrow">IDENTITY</div><h2>Personal theme</h2>
       <p>Theme selection changes this local workspace. It does not create a separate account.</p>
       <div className="theme-options">{Object.entries(themes).map(([id,t]) => <button key={id} className={'theme-option ' + (prefs.theme === id ? 'selected' : '')}
@@ -142,10 +142,23 @@ export function PersonalizationView({prefs, update, reduced}) {
       <form className="personal-quote-form" onSubmit={addQuote}><input placeholder="Your quote" value={quoteText} onChange={e => setQuoteText(e.target.value)} required maxLength={300}/>
         <input placeholder="Attribution (optional)" value={credit} onChange={e => setCredit(e.target.value)} maxLength={80}/><button className="outline-button">Add quote</button></form>
     </section>
+    <section className="panel"><div className="eyebrow">LOCAL TIME</div><h2>Clock & time zone</h2>
+      <label className="personal-field">Clock format<select value={prefs.timeFormat} onChange={event => patch({timeFormat:event.target.value})}>
+        <option value="24h">24-hour · 13:45</option><option value="12h">12-hour · 1:45 PM</option>
+      </select></label>
+      <div className="local-timezone"><span>FOLLOWING THIS DEVICE</span><strong>{deviceTimeZone()}</strong>
+        <p>IMPERIUM uses your phone or computer’s system time zone and updates the home clock from that device. No GPS permission is needed. Your 12/24-hour preference syncs with your account.</p>
+      </div>
+    </section>
     <section className="panel"><div className="eyebrow">ENVIRONMENT</div><h2>Background gallery</h2>
       <label className="outline-button upload-background"><ImagePlus size={16}/> Upload image<input type="file" accept="image/*" onChange={upload}/></label>
-      <div className="background-gallery">{all.map(b => <button key={b.id} className={preview === b.id ? 'selected' : ''} onClick={() => setPreview(b.id)}>
-        <img src={b.image} alt=""/><span>{b.name}</span></button>)}</div>
+      <div className="background-gallery">{all.map(b => <div className="background-choice" key={b.id}><button type="button" className={`background-choice-select ${preview === b.id ? 'selected' : ''}`} onClick={() => setPreview(b.id)}>
+        <img src={b.image} alt=""/><span>{b.name}</span></button>{prefs.gallery.some(uploaded => uploaded.id === b.id) && <button type="button" className="background-remove" aria-label={`Delete uploaded background ${b.name}`} onClick={() => {
+          if (!window.confirm(`Delete the uploaded background “${b.name}”? Any section using it will return to its default background.`)) return;
+          update(current => removeUploadedBackground(current, b.id));
+          if (preview === b.id) setPreview(null);
+          setMessage('Uploaded background deleted. Sections that used it now use their default background.');
+        }}><Trash2 size={14}/> Delete upload</button>}</div>)}</div>
       {previewBg && <div className="background-preview" style={{backgroundImage:'url(' + JSON.stringify(previewBg.image) + ')'}}><span>Background preview</span></div>}
       {uploadedPreview && <div className="eye-settings">
         <label className="studio-toggle">Manual portrait eye movement<input type="checkbox" checked={eyes.enabled} onChange={e => patchEyes({enabled:e.target.checked})}/></label>

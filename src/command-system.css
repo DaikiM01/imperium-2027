@@ -267,7 +267,7 @@ body { background: #050505; }
 }
 @media (max-width: 700px) {
   .command-rail { display: none; }
-  .imperium .main { margin: 0; padding: 0 15px calc(140px + env(safe-area-inset-bottom)); }
+  .imperium .main { margin: 0; padding: 0 15px calc(185px + env(safe-area-inset-bottom)); }
   .imperium-quote { min-height: 34px; padding: 8px 0 3px; gap: 5px; }
   .imperium-quote blockquote { font-size: 12px; }
   .imperium-quote > span { width: 10px; }

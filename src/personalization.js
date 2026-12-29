@@ -45,8 +45,31 @@ export function normalizePersonalization(value) {
   return { theme: themes[p.theme] ? p.theme : 'chosen', name:p.name || '', quoteIds:Array.isArray(p.quoteIds) ? p.quoteIds.slice(0,2) : ['theme'],
     themeQuoteIds:p.themeQuoteIds || {}, eyes:p.eyes || null,
     customQuotes:Array.isArray(p.customQuotes) ? p.customQuotes : [], gallery:Array.isArray(p.gallery) ? p.gallery : [], backgrounds:p.backgrounds || {},
+    timeFormat:p.timeFormat === '12h' ? '12h' : '24h',
     effects:p.effects !== false, motion:p.motion ?? 35, brightness:p.brightness ?? 75,
     darkness:p.darkness ?? 45, blur:p.blur ?? 0, overlay:p.overlay ?? 35 };
+}
+export function deviceTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Device local time'; }
+  catch { return 'Device local time'; }
+}
+export function formatLocalTime(date, format = '24h', timeZone, locale) {
+  const options = { hour: '2-digit', minute: '2-digit' };
+  if (format === '12h') options.hour12 = true;
+  else options.hourCycle = 'h23';
+  if (timeZone) options.timeZone = timeZone;
+  return new Intl.DateTimeFormat(locale, options).format(date);
+}
+export function removeUploadedBackground(value, id) {
+  const prefs = normalizePersonalization(value);
+  if (builtInBackgrounds.some(background => background.id === id) || !prefs.gallery.some(background => background.id === id)) return prefs;
+  const backgrounds = Object.fromEntries(Object.entries(prefs.backgrounds).filter(([, backgroundId]) => backgroundId !== id));
+  return {
+    ...prefs,
+    gallery: prefs.gallery.filter(background => background.id !== id),
+    backgrounds,
+    eyes: prefs.eyes?.imageId === id ? null : prefs.eyes,
+  };
 }
 export function personalQuotes(p) {
   const choices = [{id:'theme', ...themes[p.theme].quotes[0]}, ...sharedQuotes.map((q,i) => ({id:'shared-'+i,...q})), ...(p.customQuotes || [])];

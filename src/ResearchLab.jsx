@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { Plus, Pencil, Download, Upload, FlaskConical, GitCompareArrows } from 'lucide-react';
-import { Action, Empty, PageTitle, SectionHeading } from './Views';
+import { Action, Empty, SectionHeading } from './Views';
 import { Editor, Field, TextField, PictureField, newId } from './Editor';
 import { dayKey } from './data';
 import { changeResearch, researchBackup, parseResearchBackup, makeSnapshot, snapshotText } from './researchStore';
+import SequenceEmblem from './SequenceEmblem';
+import SequenceAcademy from './SequenceAcademy';
+import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
+import { summarize369Cases } from './369Research';
 
-const tabs = ['Foundation', 'Infinite sequence', 'Model rules', 'Backtests', 'Versions', 'Daily notes'];
+const tabs = ['Foundation', 'Academy', 'Infinite sequence', 'Model rules', '369 Research', 'Backtests', 'Versions', 'Daily notes'];
 const ruleFields = [['entry','Entry conditions'], ['exit','Exit conditions'], ['confirmation','Confirmation criteria'],
   ['invalidation','Invalidation conditions'], ['risk','Risk-management rules']];
 
@@ -22,7 +26,8 @@ function inline(text) {
 }
 // Render text, Markdown tables and LaTeX math without interpreting user HTML.
 export function ResearchPreview({ text = '' }) {
-  const blocks = text.split(/(\$\$[\s\S]*?\$\$)/g);
+  const source = typeof text === 'string' ? text : text == null ? '' : JSON.stringify(text);
+  const blocks = source.split(/(\$\$[\s\S]*?\$\$)/g);
   return <div className="research-preview">{blocks.map((block, b) => {
     if (block.startsWith('$$') && block.endsWith('$$')) return <MathText key={b} text={block.slice(2, -2)} block/>;
     const lines = block.split('\n'), nodes = [];
@@ -63,7 +68,7 @@ function SequenceEditor({ item }) {
 }
 function ResearchRecordEditor({ kind, item, trades, onClose, onSave, onDelete }) {
   const data = item?.data || {};
-  const label = { sequence: 'Sequence entry', observation: 'Backtest observation', daily: 'Daily trading note', version: 'Model version' }[kind];
+  const label = { sequence: 'Sequence entry', observation: 'Backtest observation', '369-case': '369 research case', daily: 'Daily trading note', version: 'Model version' }[kind];
   return <Editor title={item ? 'Edit ' + label : 'New ' + label} onClose={onClose} onSave={onSave} onDelete={onDelete}
     initialPicture={data.picture || ''} className="lab-editor">
     {pictureProps => <>
@@ -76,6 +81,27 @@ function ResearchRecordEditor({ kind, item, trades, onClose, onSave, onDelete })
         <TextField label="Expected outcome" name="expected" value={data.expected}/>
         <TextField label="Actual outcome" name="actual" value={data.actual}/>
         <TextField label="Observations and lessons" name="lessons" value={data.lessons}/>
+        <PictureField {...pictureProps}/>
+      </>}
+      {kind === '369-case' && <>
+        <Field label="Session" name="session" value={data.session} placeholder="Asia, London, NY AM…"/>
+        <Field label="Timeframe" name="timeframe" value={data.timeframe} placeholder="Micro, 90-minute, Daily…"/>
+        <Field label="Parent quarter / cycle" name="parentQuarter" value={data.parentQuarter} placeholder="90-minute Q2, Daily Q3…"/>
+        <Field label="369 sequence" name="sequence" value={data.sequence} placeholder="Example: Micro Q3 → 90-minute"/>
+        <label>Predicted extreme<select name="predictedExtreme" defaultValue={data.predictedExtreme || ''}><option value="">Choose…</option><option value="high">High</option><option value="low">Low</option></select></label>
+        <label>Actual extreme<select name="actualExtreme" defaultValue={data.actualExtreme || ''}><option value="">Incomplete / not yet observed</option><option value="high">High</option><option value="low">Low</option><option value="neither">Neither / prediction not met</option></select></label>
+        <label>Asset involved<select name="asset" defaultValue={data.asset || ''}><option value="">Choose…</option>{['NQ','ES','YM','RTY'].map(a => <option key={a}>{a}</option>)}</select></label>
+        <label>Overarching-quarter liquidity sweep<select name="sweep" defaultValue={data.sweep || 'unknown'}><option value="unknown">Not established / incomplete</option><option value="yes">Confirmed</option><option value="no">Not confirmed</option></select></label>
+        <label>SSMT timeframe alignment<select name="ssmtAlignment" defaultValue={data.ssmtAlignment || 'unknown'}><option value="unknown">Not established / incomplete</option><option value="yes">Aligned</option><option value="no">Not aligned</option></select></label>
+        <Field label="SSMT timeframe combination" name="ssmtTimeframeCombination" value={data.ssmtTimeframeCombination} placeholder="Enter the observed timeframe combination"/>
+        <label>True Open alignment<select name="trueOpenAlignment" defaultValue={data.trueOpenAlignment || 'unknown'}><option value="unknown">Not established / incomplete</option><option value="yes">Aligned</option><option value="split">Split (may qualify with other conditions)</option><option value="no">Opposed</option></select></label>
+        <label>Directional bias<select name="bias" defaultValue={data.bias || 'unknown'}><option value="unknown">Not established / incomplete</option><option value="bullish">Bullish</option><option value="bearish">Bearish</option><option value="split">Split</option></select></label>
+        <TextField label="Draw on Liquidity and alignment" name="dol" value={data.dol}/>
+        <label>Trade outcome<select name="tradeOutcome" defaultValue={data.tradeOutcome || 'open'}><option value="open">No closed trade / not applicable</option><option value="win">Win</option><option value="loss">Loss</option><option value="breakeven">Breakeven</option></select></label>
+        <Field label="Realized P/L (USD; optional, closed trades only)" name="realizedPnl" type="number" step="any" value={data.realizedPnl}/>
+        <Field label="Realized R-multiple (optional)" name="realizedR" type="number" step="any" value={data.realizedR}/>
+        <TextField label="Notes and lessons" name="lessons" value={data.lessons}/>
+        <label>Related Trading Journal entry<select name="relatedTradeId" defaultValue={data.relatedTradeId || ''}><option value="">No linked trade</option>{trades.map(trade=><option key={trade.id} value={trade.id}>{trade.date} · {trade.title||trade.instrument||'Trade'}</option>)}</select></label>
         <PictureField {...pictureProps}/>
       </>}
       {kind === 'daily' && <>
@@ -94,8 +120,8 @@ function downloadBackup(records) {
   a.href = url; a.download = 'imperium-research-' + dayKey() + '.json'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function ResearchLab({ records, setRecords, trades, go, open }) {
-  const [tab, setTab] = useState('Foundation');
+export function ResearchLab({ records = [], setRecords, trades = [], go, open, initialTab = 'Foundation', initialChapterId = '' }) {
+  const [tab, setTab] = useState(initialTab);
   const [editor, setEditor] = useState(null);
   const [message, setMessage] = useState('');
   const [category, setCategory] = useState('');
@@ -103,8 +129,8 @@ export function ResearchLab({ records, setRecords, trades, go, open }) {
   const [right, setRight] = useState('current');
   const [pendingImport, setPendingImport] = useState(null);
   const record = kind => records.find(r => r.kind === kind)?.data;
-  const versions = records.filter(r => r.kind === 'version').sort((a,b) => b.data.date.localeCompare(a.data.date));
-  const snapshot = id => id === 'current' ? makeSnapshot(records) : records.find(r => r.id === id)?.data.snapshot || {};
+  const versions = records.filter(r => r?.kind === 'version').sort((a,b) => String(b.data?.date || '').localeCompare(String(a.data?.date || '')));
+  const snapshot = id => id === 'current' ? makeSnapshot(records) : records.find(r => r.id === id)?.data?.snapshot || {};
   async function commit(change) {
     try {
       await changeResearch(change);
@@ -114,9 +140,9 @@ export function ResearchLab({ records, setRecords, trades, go, open }) {
         (change.put || []).forEach(r => map.set(r.id, r));
         return [...map.values()];
       });
-      setMessage('Saved locally.');
+      setMessage('Research saved to your account.');
       return true;
-    } catch { setMessage('Could not save research. Check available device storage.'); return false; }
+    } catch (err) { setMessage(`Research sync failed: ${err?.message || 'Check your account connection and try again.'}`); return false; }
   }
   async function saveDocument(kind, data) {
     await commit({ put: [{ id: kind, kind, data }] });
@@ -124,7 +150,7 @@ export function ResearchLab({ records, setRecords, trades, go, open }) {
   async function saveEntry(data, picture) {
     const { kind, item } = editor;
     const id = item?.id || newId();
-    const content = { ...data, ...(kind === 'observation' ? { picture } : {}) };
+    const content = { ...data, ...(['observation','369-case'].includes(kind) ? { picture } : {}) };
     if (kind === 'version') content.snapshot = item?.data.snapshot || makeSnapshot(records);
     if (await commit({ put: [{ id, kind, data: content }] })) setEditor(null);
   }
@@ -138,23 +164,46 @@ export function ResearchLab({ records, setRecords, trades, go, open }) {
       setMessage('');
     } catch (err) { setMessage(err.message || 'Unable to read backup.'); }
   }
-  const kind = { 'Infinite sequence': 'sequence', Backtests: 'observation', Versions: 'version', 'Daily notes': 'daily' }[tab];
+  const kind = { 'Infinite sequence': 'sequence', '369 Research': '369-case', Backtests: 'observation', Versions: 'version', 'Daily notes': 'daily' }[tab];
   const list = records.filter(r => r.kind === kind).sort((a,b) => (b.data.date || '').localeCompare(a.data.date || ''));
   const categories = [...new Set(records.filter(r => r.kind === 'sequence').map(r => r.data.category).filter(Boolean))];
+  const cases = records.filter(r => r.kind === '369-case').map(r => r.data);
+  const stats = useMemo(() => summarize369Cases(cases), [records]);
+  const accuracyRows = [['Asset',stats.byAsset],['Sequence',stats.bySequence],['Timeframe',stats.byTimeframe],['Session',stats.bySession]]
+    .flatMap(([label,values]) => values.map(value => ({label,...value})));
   return <div className="research-lab">
-    <PageTitle kicker="TRADING LABORATORY · RESEARCH WORKSPACE" title="INFINITE SEQUENCE — THE 369 MODEL">
-      Define your own model, record observations and preserve its evolution.
-    </PageTitle>
+    <SequenceEmblem/>
+    <p className="research-lab-intro">A private workspace to define the model, preserve methodology, and measure observations without assuming a result.</p>
     <div className="lab-banner"><FlaskConical size={23}/><span>Private research ledger</span><span className="lab-number">3 · 6 · 9</span></div>
     <div className="filter-row lab-tabs">{tabs.map(t => <button key={t} className={tab === t ? 'active-filter' : ''} onClick={() => { setTab(t); setMessage(''); setCategory(''); }}>{t}</button>)}</div>
     {message && <p className="source-note" role="status">{message}</p>}
     <div className="section-enter" key={tab}>
+    {tab === 'Academy' && <><SectionHeading eyebrow="INFINITE SEQUENCE ACADEMY" title="Study the model"/>
+      <AcademyErrorBoundary label="The Infinite Sequence Academy"><SequenceAcademy data={record('academy') || {}} initialChapterId={initialChapterId} onSave={data => saveDocument('academy', data)}/></AcademyErrorBoundary></>}
     {tab === 'Foundation' && <><SectionHeading eyebrow="MODEL DEFINITION" title="The 369 foundation"/>
       <DocumentForm record={record('foundation')} onSave={data => saveDocument('foundation', data)} fields={[
         ['philosophy','Model philosophy'], ['meaning','What 369 means in your strategy'], ['observations','Personal observations and research'],
       ]}/></>}
     {tab === 'Model rules' && <><SectionHeading eyebrow="RULEBOOK" title="Model rules"/>
       <DocumentForm record={record('rules')} onSave={data => saveDocument('rules', data)} fields={ruleFields}/></>}
+    {tab === '369 Research' && <><SectionHeading eyebrow="OBSERVATION · NOT A PERFORMANCE PROMISE" title="369 research lab" action={<Action onClick={() => setEditor({ kind: '369-case' })}><Plus size={15}/> Log observation</Action>}/>
+      <div className="research-stat-grid">
+        <article className="panel"><small>EXTREME PREDICTION ACCURACY</small><strong>{stats.extremeAccuracy == null ? '—' : `${(stats.extremeAccuracy * 100).toFixed(1)}%`}</strong><span>{stats.matched} matched / {stats.resolved} resolved</span></article>
+        <article className="panel"><small>OBSERVATION SAMPLE</small><strong>{stats.total}</strong><span>{stats.incomplete} incomplete extreme observations</span></article>
+        <article className="panel"><small>TRADE WIN RATE</small><strong>{stats.tradeWinRate == null ? '—' : `${(stats.tradeWinRate * 100).toFixed(1)}%`}</strong><span>{stats.tradeWins} wins / {stats.closedTrades} closed win-loss trades</span></article>
+        <article className="panel"><small>AVERAGE REALIZED R</small><strong>{stats.averageRealizedR == null ? '—' : `${stats.averageRealizedR.toFixed(2)}R`}</strong><span>{stats.rSample} recorded R-multiples</span></article>
+      </div>
+      <p className="source-note">Extreme accuracy uses only records with an observed high or low. Trade win rate is separate and uses only closed wins and losses; breakeven and open records are excluded. No historical result is supplied or invented.</p>
+      {!!accuracyRows.length && <div className="research-breakdowns panel"><h3>Accuracy by dimension</h3><div className="table-wrap"><table><thead><tr><th>Dimension</th><th>Value</th><th>Matched / resolved</th><th>Accuracy</th></tr></thead><tbody>{accuracyRows.map((row,i) => <tr key={`${row.label}-${row.name}-${i}`}><td>{row.label}</td><td>{row.name}</td><td>{row.matched} / {row.resolved}</td><td>{(row.accuracy * 100).toFixed(1)}%</td></tr>)}</tbody></table></div></div>}
+      {!cases.length && <Empty>No observations yet. Record historical cases to build a measured sample.</Empty>}
+      <div className="entry-list">{list.map(r => <article className="entry-card" key={r.id}><div className="tracker-top"><span className="eyebrow">{r.data.date} · {r.data.session || 'Session unspecified'} · {r.data.asset || 'Asset unspecified'}</span><button className="small-icon" aria-label={'Edit ' + r.data.title} onClick={() => setEditor({kind, item:r})}><Pencil size={15}/></button></div>
+        <h3>{r.data.title}</h3><p><strong>Sequence:</strong> {r.data.sequence || 'Not recorded'} · <strong>Frame:</strong> {r.data.timeframe || 'Not recorded'} · <strong>Parent:</strong> {r.data.parentQuarter || 'Not recorded'}</p>
+        <p><strong>Predicted / actual:</strong> {r.data.predictedExtreme || '—'} / {r.data.actualExtreme || 'Incomplete'} · <strong>Extreme result:</strong> {!['high','low'].includes(r.data.predictedExtreme) || !r.data.actualExtreme ? 'Incomplete' : (r.data.actualExtreme === r.data.predictedExtreme ? 'Matched' : 'Not matched')}</p>
+        <p><strong>Sweep:</strong> {r.data.sweep || 'Incomplete'} · <strong>SSMT:</strong> {r.data.ssmtAlignment || 'Incomplete'} · <strong>True Opens:</strong> {r.data.trueOpenAlignment || 'Incomplete'} · <strong>Bias:</strong> {r.data.bias || 'Incomplete'}</p>
+        <p><strong>Trade:</strong> {r.data.tradeOutcome || 'Open'} · <strong>Realized R:</strong> {r.data.realizedR === '' || r.data.realizedR == null ? '—' : `${r.data.realizedR}R`}</p>
+        {r.data.dol && <p><strong>Draw on Liquidity:</strong> {r.data.dol}</p>}{r.data.lessons && <p><strong>Lessons:</strong> {r.data.lessons}</p>}{r.data.picture && <img className="entry-image" src={r.data.picture} alt="369 research screenshot"/>}
+      </article>)}</div>
+    </>}
     {kind && <>
       <SectionHeading eyebrow="RESEARCH RECORDS" title={tab} action={<Action onClick={() => setEditor({ kind })}><Plus size={15}/> New record</Action>}/>
       {kind === 'sequence' && <div className="toolbar"><label>Category <select value={category} onChange={e => setCategory(e.target.value)}>

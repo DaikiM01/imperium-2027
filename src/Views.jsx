@@ -7,6 +7,7 @@ import {
 import { pillars, quotes, dayKey, streak, goalProgress, formatMoney, periodKey } from './data';
 import { ImperialArt, Laurel, MedicalMark, Ouroboros } from './ImperialArt';
 import { RealizedChart } from './RealizedChart';
+import HabitManager from './HabitManager';
 
 export const pillarIcons = {
   finance: Coins, wealth: Landmark, family: Heart, medical: MedicalMark, physical: Activity, mental: Brain,
@@ -108,16 +109,10 @@ export function HabitRow({ habit, checked, onToggle, count }) {
     <span className="check-box">{checked && <Check size={14}/>}</span><span className="habit-text"><strong>{habit.label}</strong>{count !== undefined && <small>{count} day streak</small>}</span>
   </button>;
 }
-export function HabitsView({ model, open }) {
-  const [date, setDate] = useState(dayKey());
-  const checked = model.history[date] || [];
-  return <><PageTitle kicker="DAILY PRACTICE" title="Habit ledger">Log your routines by day. Streaks count consecutive days with a check.</PageTitle>
-    <div className="toolbar"><label>Log date <input type="date" value={date} max={dayKey()} onChange={e => setDate(e.target.value || dayKey())}/></label>
-      <Action onClick={() => open('habit') }><Plus size={15}/> Add habit</Action></div>
-    <section className="panel"><SectionHeading eyebrow="SELECTED DAY" title={checked.length + ' of ' + model.habits.length + ' complete'}/>
-      <div className="habit-list">{model.habits.map(h => <HabitRow key={h.id} habit={h} checked={checked.includes(h.id)} count={streak(model.history, h.id)} onToggle={() => open('toggle', { id: h.id, date })}/>)}</div>
-    </section></>;
+export function HabitsView({ model, updateModel }) {
+  return <HabitManager model={model} updateModel={updateModel}/>;
 }
+
 export function JournalView({ model, open, trading = false }) {
   const list = trading ? model.trades : model.journal;
   return <>{trading ? <div className="trade-record-heading"><div><div className="eyebrow">TRADING RECORD</div><h2>Trading journal</h2>
