@@ -64,7 +64,11 @@ export function AuthGate({ children }) {
     {message && <p className="auth-message">{message}</p>}{error && <p className="auth-error" role="alert">{error}</p>}
     <p className="auth-help">Each person should create and use their own account. Your data is stored separately under your authenticated user ID.</p>
   </AuthShell>;
-  return <>{React.cloneElement(children, { key: session.user.id })}<button className="account-signout" onClick={async () => { await supabase.auth.signOut(); }}>Sign out</button></>;
+  const signOut = async () => {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) throw signOutError;
+  };
+  return <>{React.cloneElement(children, { key: session.user.id, onSignOut: signOut })}</>;
 }
 
 function AuthShell({ children }) {

@@ -68,13 +68,20 @@
 .theme-option small, .quote-choice small { color: #a59a86; font-size: 11px; margin-top: 3px; }
 .theme-option.selected, .background-gallery button.selected { border-color: #b48a45; box-shadow: inset 0 0 18px #ad7c2424; }
 .personal-field { display: grid; gap: 6px; color: #bcb09a; font-size: 12px; margin: 12px 0; }
+.local-timezone { display: grid; gap: 5px; padding: 12px; border: 1px solid #423322; border-radius: 9px; background: #0a0908b8; }
+.local-timezone > span { font: 9px var(--technical); letter-spacing: .12em; color: #b89a63; }
+.local-timezone > strong { color: #e6dac2; font-size: 14px; overflow-wrap: anywhere; }
+.local-timezone p { margin: 2px 0 0; color: #a99c86; font-size: 12px; line-height: 1.55; }
 .quote-choice { display: flex; align-items: flex-start; gap: 9px; padding: 9px 0; border-bottom: 1px solid #31271b; font-size: 14px; }
 .quote-choice input { accent-color: var(--gold); }
 .personal-quote-form, .personal-apply { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin: 14px 0; }
 .personal-quote-form input { flex: 1 1 130px; min-width: 0; }
 .personal-apply label, .performance-filters label, .performance-note label { display: grid; gap: 5px; font-size: 12px; color: #b6a98f; }
 .background-gallery { grid-template-columns: repeat(3,minmax(0,1fr)); }
-.background-gallery button { padding: 5px; text-align: left; overflow: hidden; }
+.background-choice { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.background-gallery .background-choice-select { width: 100%; padding: 5px; text-align: left; overflow: hidden; }
+.background-remove { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 34px; padding: 5px 8px; border: 1px solid #51252a; border-radius: 7px; background: #180b0c; color: #d5a4a0; font-size: 11px; }
+.background-remove:hover, .background-remove:focus-visible { border-color: #a44850; color: #f0d5d0; }
 .background-gallery img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; display: block; }
 .background-gallery span { display: block; font-size: 12px; padding: 6px 3px 2px; overflow-wrap: anywhere; }
 .upload-background { position: relative; cursor: pointer; width: fit-content; }
@@ -153,10 +160,3 @@
   border: 1px solid #463721; border-radius: 9px; padding: 10px;
 }
 .voice-profile-controls small { color: #aa9b82; }
-.workspace-notice {
-  display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline;
-  padding: 8px 12px; border: 1px solid #783345; border-left: 3px solid #b8495d;
-  border-radius: 7px; background: #261016; color: #f0d5d8;
-  font-size: 12px; line-height: 1.4;
-}
-.workspace-notice strong { color: #ffd3d9; }

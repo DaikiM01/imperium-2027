@@ -1,28 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePersonalization, backgroundFor, personalQuotes, themes } from '../src/personalization.js';
-import { performancePoints } from '../src/performance.js';
+import { deviceTimeZone, formatLocalTime, normalizePersonalization, removeUploadedBackground } from '../src/personalization.js';
 
-test('personalization defaults and custom quotes survive normalization', () => {
-  const p = normalizePersonalization({theme:'phoenix',quoteIds:['x'],customQuotes:[{id:'x',text:'My maxim',credit:'Me'}]});
-  assert.equal(p.theme,'phoenix');
-  assert.equal(personalQuotes(p).selected[0].text,'My maxim');
-  assert.equal(backgroundFor(p,'Home').id,'embers');
-  assert.equal(normalizePersonalization({theme:'unknown'}).theme,'chosen');
-  assert.equal(themes.chosen.figures.length,9);
+test('time preference defaults to 24-hour and normalizes only supported formats', () => {
+  assert.equal(normalizePersonalization({}).timeFormat, '24h');
+  assert.equal(normalizePersonalization({ timeFormat: '12h' }).timeFormat, '12h');
+  assert.equal(normalizePersonalization({ timeFormat: 'invalid' }).timeFormat, '24h');
 });
-test('daily performance uses recorded results, filters and peak drawdown', () => {
-  const trades = [
-    {date:'2027-01-01',account:'A',pnl:100},
-    {date:'2027-01-02',account:'A',pnl:-40},
-    {date:'2027-01-02',account:'A',pnl:10},
-    {date:'2027-01-03',account:'B',pnl:999},
-    {date:'2027-01-04',account:'A',pnl:null}
-  ];
-  const points = performancePoints(trades,{account:'A',metric:'drawdown'});
-  assert.deepEqual(points.map(p=>p.value),[0,-30]);
-  const returns = performancePoints(trades,{account:'A',metric:'return',balance:1000}).map(p=>p.value);
-  assert.ok(Math.abs(returns[0]-10) < 1e-9 && Math.abs(returns[1]-7) < 1e-9);
-  assert.equal(performancePoints(trades,{account:'A',metric:'return'})[0].value,null);
-  assert.equal(performancePoints(trades,{from:'2027-01-03',to:'2027-01-03'}).length,1);
+
+test('clock formatting supports 12-hour and 24-hour output in a selected timezone', () => {
+  const instant = new Date('2027-01-15T13:05:00.000Z');
+  assert.equal(formatLocalTime(instant, '24h', 'UTC', 'en-US'), '13:05');
+  assert.equal(formatLocalTime(instant, '12h', 'UTC', 'en-US'), '01:05 PM');
+});
+
+test('device timezone comes from the browser or operating-system setting', () => {
+  assert.equal(deviceTimeZone(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+});
+
+test('deleting an uploaded background clears its section and eye references only', () => {
+  const input = normalizePersonalization({
+    gallery: [{ id: 'upload-1', name: 'Uploaded 1', image: 'data:image/jpeg;base64,one' }, { id: 'upload-2', name: 'Uploaded 2', image: 'data:image/jpeg;base64,two' }],
+    backgrounds: { Home: 'upload-1', 'Vision board': 'nocturne', Habits: 'upload-2' },
+    eyes: { imageId: 'upload-1', enabled: true },
+  });
+  const result = removeUploadedBackground(input, 'upload-1');
+  assert.deepEqual(result.gallery.map(item => item.id), ['upload-2']);
+  assert.deepEqual(result.backgrounds, { 'Vision board': 'nocturne', Habits: 'upload-2' });
+  assert.equal(result.eyes, null);
+});
+
+test('built-in backgrounds cannot be deleted from the uploaded gallery', () => {
+  const input = normalizePersonalization({ gallery: [{ id: 'upload-1', image: 'data:image/jpeg;base64,one' }], backgrounds: { Home: 'celestial' } });
+  const result = removeUploadedBackground(input, 'celestial');
+  assert.deepEqual(result.gallery, input.gallery);
+  assert.deepEqual(result.backgrounds, input.backgrounds);
 });

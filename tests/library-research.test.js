@@ -36,6 +36,13 @@ test('model snapshots retain previous values when the working model changes', ()
   assert.doesNotMatch(snapshotText(snapshot), /Changed/);
 });
 
+test('model snapshots retain the account-private method source for comparison', () => {
+  const source = { id: 'academy', kind: 'academy', data: { sourceFile: 'private-rules.md', sourceDocument: 'user-owned rules' } };
+  const snapshot = makeSnapshot([source]);
+  assert.equal(snapshot.privateMethodSource.file, 'private-rules.md');
+  assert.match(snapshotText(snapshot), /user-owned rules/);
+});
+
 test('research backup rejects invalid and duplicate records', () => {
   const records = [{ id: 'daily-1', kind: 'daily', data: { title: 'Note' } }];
   assert.deepEqual(parseResearchBackup(researchBackup(records)), records);

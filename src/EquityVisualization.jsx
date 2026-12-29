@@ -1,0 +1,65 @@
+import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { Maximize2, RotateCcw } from 'lucide-react';
+import { formatMoney } from './data';
+import { metricValue, simulateResampling, summarizeTrades } from './tradingAnalytics';
+const ThreeEquityTerrain = lazy(() => import('./ThreeEquityTerrain'));
+
+const WIDTH = 900, HEIGHT = 420;
+const linePath = points => points.map((point, index) => `${index ? 'L' : 'M'}${point[0].toFixed(1)} ${point[1].toFixed(1)}`).join(' ');
+const valueLabel = (value, metric) => metric === 'r' ? `${Number(value).toFixed(2)}R` : formatMoney(Number(value));
+
+export default function EquityVisualization({ trades, metric = 'pnl', target = null, drawdownFloor = null, drawdownLimit = null, startingDrawdown = 0, lowPower = false }) {
+  const [mode, setMode] = useState('3D'), [camera, setCamera] = useState({ angle: 27, zoom: 1, panX: 0, panY: 0 }), [dragMode, setDragMode] = useState('rotate');
+  const [showHistory, setShowHistory] = useState(true), [showFuture, setShowFuture] = useState(true), [showPaths, setShowPaths] = useState(true), [showPlanes, setShowPlanes] = useState(true), [showParticles, setShowParticles] = useState(true);
+  const [selectedPaths, setSelectedPaths] = useState(null), [focus, setFocus] = useState(null), [tooltip, setTooltip] = useState(null), [webglUnavailable, setWebglUnavailable] = useState(false);
+  const surface = useRef(null);
+  const summary = useMemo(() => summarizeTrades(trades, metric), [trades, metric]);
+  const historical = summary.points;
+  const simulation = useMemo(() => simulateResampling(trades, { paths: 1000, horizon: 50, target: target == null ? Infinity : target, floor: -Infinity, drawdownLimit, startingDrawdown, seed: 369, metric }), [trades, metric, target, drawdownLimit, startingDrawdown]);
+  const displayCount = lowPower ? 4 : 8;
+  const candidates = useMemo(() => simulation.sufficient ? Array.from({ length: displayCount }, (_, index) => simulation.paths[Math.floor(index * (simulation.paths.length - 1) / Math.max(1, displayCount - 1))]) : [], [simulation, displayCount]);
+  const pathsToShow = useMemo(() => selectedPaths === null ? candidates : candidates.filter(path => selectedPaths.includes(path.index)), [selectedPaths, candidates]);
+  const lastEquity = historical.at(-1)?.equity || 0;
+  const targetLevel = target == null ? null : lastEquity + Number(target);
+  const floorLevel = drawdownFloor == null ? null : lastEquity + Number(drawdownFloor);
+  const rawValues = [...historical.map(point => point.equity), ...pathsToShow.flatMap(path => path.trail.map(value => lastEquity + value)), targetLevel, floorLevel].filter(Number.isFinite);
+  const min = Math.min(0, ...rawValues), max = Math.max(1, ...rawValues), range = Math.max(1, max - min);
+  const project = (index, value, pan = true) => [72 + (index / Math.max(1, historical.length + 50 - 1)) * 760 + (pan ? camera.panX : 0), HEIGHT - 68 - ((value - min) / range) * 280 + (pan ? camera.panY : 0)];
+  const historyCoords = historical.map((point, index) => project(index, point.equity));
+  const simulateCoords = path => [project(Math.max(0, historical.length - 1), lastEquity), ...path.trail.slice(1).map((value, index) => project(historical.length + index, lastEquity + value))];
+  const gridLines = Array.from({ length: 5 }, (_, index) => min + range * index / 4);
+  const highPoint = historical.reduce((best, point) => !best || point.equity > best.equity ? point : best, null);
+  const lowPoint = historical.reduce((best, point) => !best || point.equity < best.equity ? point : best, null);
+  const boundary = project(Math.max(0, historical.length - 1), min)[0];
+  const reset = () => setCamera({ angle: 27, zoom: 1, panX: 0, panY: 0 });
+  const onUnavailable = () => { setWebglUnavailable(true); setMode('2D'); };
+
+  return <section ref={surface} className="panel equity-visualization">
+    <div className="chart-heading"><div><span className="eyebrow">HISTORICAL RECORD · RESAMPLING SCENARIOS</span><h2>Equity terrain</h2><p>Actual results end at the illuminated boundary. Paths beyond it are retrospective resampling, not forecasts.</p></div>
+      <div className="equity-chart-actions"><button type="button" className={mode === '2D' ? 'active-filter' : 'outline-button'} onClick={() => setMode('2D')}>2D</button><button type="button" className={mode === '3D' ? 'active-filter' : 'outline-button'} onClick={() => setMode('3D')}>3D</button><button type="button" className="outline-button" onClick={() => surface.current?.requestFullscreen?.()} aria-label="Full screen chart"><Maximize2 size={15}/></button></div></div>
+    <div className="equity-display-toggles"><label><input type="checkbox" checked={showHistory} onChange={event => setShowHistory(event.target.checked)}/> Historical</label><label><input type="checkbox" checked={showFuture} onChange={event => setShowFuture(event.target.checked)}/> Simulations</label><label><input type="checkbox" checked={showPaths} onChange={event => setShowPaths(event.target.checked)}/> Individual paths</label><label><input type="checkbox" checked={showPlanes} onChange={event => setShowPlanes(event.target.checked)}/> Target / floor</label><label><input type="checkbox" checked={showParticles} onChange={event => setShowParticles(event.target.checked)}/> Particle surface</label></div>
+    {!historical.length ? <div className="equity-empty"><strong>No completed trade results in this filter.</strong><span>Recorded journal P/L or valid R multiples will appear here; no sample performance is shown.</span></div> : mode === '3D' ? <Suspense fallback={<div className="three-equity-stage three-equity-loading">Preparing interactive chart…</div>}><ThreeEquityTerrain trades={trades} metric={metric} target={target} drawdownFloor={drawdownFloor} paths={pathsToShow} showHistory={showHistory} showFuture={showFuture} showPaths={showPaths} showPlanes={showPlanes} showParticles={showParticles} lowPower={lowPower} cameraState={camera} dragMode={dragMode} onCameraChange={setCamera} onUnavailable={onUnavailable}/></Suspense> : <div className="equity-chart-wrap">
+      <svg className="equity-chart" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`2D cumulative historical ${metric === 'r' ? 'R-multiple' : 'realized P and L'} and separately simulated future paths`}>
+        <defs><linearGradient id="imperiumSurface" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#c5a059" stopOpacity=".28"/><stop offset="1" stopColor="#c5a059" stopOpacity=".01"/></linearGradient></defs>
+        {gridLines.map((value, index) => { const a = project(0, value), b = project(historical.length + 50, value); return <g key={index}><path d={linePath([a, b])} className="equity-grid"/><text x={a[0] + 3} y={a[1] - 5} className="equity-axis-label">{valueLabel(value, metric)}</text></g>; })}
+        {showPlanes && targetLevel != null && <g className="target-plane"><path d={linePath([project(0, targetLevel, false), project(historical.length + 50, targetLevel, false)])}/><text x="77" y={project(0, targetLevel, false)[1] - 7}>TARGET · {valueLabel(targetLevel, metric)}</text></g>}
+        {showPlanes && floorLevel != null && <g className="floor-plane"><path d={linePath([project(0, floorLevel, false), project(historical.length + 50, floorLevel, false)])}/><text x="77" y={project(0, floorLevel, false)[1] + 14}>DRAWDOWN FLOOR · {valueLabel(floorLevel, metric)}</text></g>}
+        {showHistory && historical.length > 1 && <><path d={`${linePath(historyCoords)} L${historyCoords.at(-1)[0]} ${HEIGHT - 66} L${historyCoords[0][0]} ${HEIGHT - 66} Z`} fill="url(#imperiumSurface)"/><path d={linePath(historyCoords)} fill="none" stroke="#e2c477" strokeWidth="2.7" filter="drop-shadow(0 0 5px #c5a059)"/></>}
+        {showFuture && showPaths && pathsToShow.map(path => { const coords = simulateCoords(path); return <path key={path.index} d={linePath(coords)} fill="none" stroke="#9d8870" strokeOpacity=".48" strokeWidth="1.2" strokeDasharray="4 5" onClick={() => setFocus(path.index)}><title>Simulation path {path.index + 1}; resampled from {simulation.sampleSize} completed journal trades</title></path>; })}
+        <path d={`M${boundary} 42V${HEIGHT - 64}`} className="equity-boundary"/><text x={boundary + 6} y="55" className="equity-boundary-label">ACTUAL / SIMULATED</text>
+        {showHistory && historical.map((point, index) => { const [x, y] = historyCoords[index]; return <circle key={point.trade.id || index} className="equity-trade-point" cx={x} cy={y} r={focus === index ? 5 : 2.5} onClick={() => { setFocus(index); setTooltip({ x, y, text: `${point.trade.exitDate || point.trade.date || 'Date unknown'} · ${valueLabel(point.equity, metric)} cumulative · ${point.trade.title || point.trade.instrument || 'Trade'}` }); }}><title>{point.trade.exitDate || point.trade.date || 'Date unknown'} · {valueLabel(point.value, metric)} trade result</title></circle>; })}
+        {showHistory && highPoint && <g className="equity-extreme-marker"><circle cx={project(highPoint.index, highPoint.equity)[0]} cy={project(highPoint.index, highPoint.equity)[1]} r="4"/><text x={project(highPoint.index, highPoint.equity)[0] + 6} y={project(highPoint.index, highPoint.equity)[1] - 7}>PREVIOUS HIGH</text></g>}
+        {showHistory && lowPoint && <g className="equity-low-marker"><circle cx={project(lowPoint.index, lowPoint.equity)[0]} cy={project(lowPoint.index, lowPoint.equity)[1]} r="4"/><text x={project(lowPoint.index, lowPoint.equity)[0] + 6} y={project(lowPoint.index, lowPoint.equity)[1] + 14}>PREVIOUS LOW</text></g>}
+        {showHistory && <g className="equity-current-marker"><circle cx={historyCoords.at(-1)[0]} cy={historyCoords.at(-1)[1]} r="5"/><text x={historyCoords.at(-1)[0] + 9} y={historyCoords.at(-1)[1] - 10}>CURRENT · {valueLabel(lastEquity, metric)}</text></g>}
+        <text x="75" y={HEIGHT - 30} className="equity-axis-label">HISTORY · {historical.length} TRADES</text><text x="745" y={HEIGHT - 30} className="equity-axis-label">+50 TRADE HORIZON</text>
+        {tooltip && <g className="equity-tooltip"><rect x={Math.max(80, Math.min(WIDTH - 260, tooltip.x))} y={Math.max(35, tooltip.y - 38)} width="250" height="27" rx="4"/><text x={Math.max(88, Math.min(WIDTH - 252, tooltip.x + 8))} y={Math.max(53, tooltip.y - 20)}>{tooltip.text.slice(0, 39)}</text></g>}
+      </svg>
+    </div>}
+    {mode === '3D' && historical.length > 0 && <div className="equity-interaction-controls"><label>Rotation<input aria-label="Chart rotation" type="range" min="-70" max="70" value={Math.max(-70, Math.min(70, camera.angle))} onChange={event => setCamera({ ...camera, angle: Number(event.target.value) })}/></label><label>Zoom<input aria-label="Chart zoom" type="range" min=".55" max="2.3" step=".05" value={camera.zoom} onChange={event => setCamera({ ...camera, zoom: Number(event.target.value) })}/></label><button type="button" className="outline-button" onClick={() => setDragMode(dragMode === 'rotate' ? 'pan' : 'rotate')}>Drag to {dragMode === 'rotate' ? 'rotate' : 'pan'}</button><button type="button" className="outline-button" onClick={reset}><RotateCcw size={14}/> Reset view</button></div>}
+    {webglUnavailable && <p className="form-note">WebGL is unavailable in this browser, so the accessible 2D chart is active.</p>}
+    {simulation.sufficient && showFuture && <div className="equity-simulation-summary"><span>SIMULATED · {simulation.paths.length.toLocaleString()} RESAMPLED PATHS</span><span>Target first {target == null ? 'Not configured' : `${(simulation.passProbability * 100).toFixed(1)}%`}</span><span>Floor first {drawdownFloor == null ? 'Not configured' : `${(simulation.floorProbability * 100).toFixed(1)}%`}</span><span>Neither {(simulation.unresolvedProbability * 100).toFixed(1)}%</span><span>Median {valueLabel(simulation.median, metric)}</span><span>5th–95th {valueLabel(simulation.p05, metric)} to {valueLabel(simulation.p95, metric)}</span></div>}
+    {!simulation.sufficient && <p className="source-note">Future path estimates need at least 20 completed observations with a valid {metric === 'r' ? 'R multiple' : 'realized result'}; current sample: {simulation.sampleSize}. Any shown historical curve remains actual journal data.</p>}
+    {simulation.sufficient && showFuture && <div className="simulation-path-picker">{candidates.map(path => <label key={path.index}><input type="checkbox" checked={selectedPaths === null || selectedPaths.includes(path.index)} onChange={event => setSelectedPaths(current => { const base = current === null ? candidates.map(item => item.index) : current; return event.target.checked ? [...new Set([...base, path.index])] : base.filter(index => index !== path.index); })}/>Path {path.index + 1}</label>)}</div>}
+    <small className="source-note">The 3D point cloud is a visual surface around actual cumulative outcomes. Future paths resample completed trades with replacement using seed 369. They are scenarios, not predictions; trade dependence and changing market regimes are not modeled.</small>
+  </section>;
+}
