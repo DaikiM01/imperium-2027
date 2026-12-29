@@ -41,7 +41,7 @@ export function CommandRail({ items, page, go, open, name, theme }) {
 export function NavigationGroups({ items, page, go, mobile = false }) {
   const [expanded, setExpanded] = useState({ Workspace: true, 'Reflection & vision': true, 'Inspiration & learning': !mobile });
   return <div className="navigation-groups">{navigationGroups.map(({ title, range }) => {
-    const group = items.slice(...range).filter(([label]) => !mobile || !['Overview','Goal pillars','Habits','Trading zone','Personal journal'].includes(label));
+    const group = items.slice(...range).filter(([label]) => !mobile || !['Overview','Habits','Trading zone','Personal journal'].includes(label));
     if (!group.length) return null;
     return <section className="nav-group" key={title}>
       <button className="group-toggle" aria-expanded={expanded[title]} onClick={() => setExpanded(s => ({ ...s, [title]: !s[title] }))}>

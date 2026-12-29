@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Play, Pause, Square, SkipForward, Volume2, VolumeX, ChevronUp, ChevronDown, Plus, Mic, Radio, X } from 'lucide-react';
-import { atmosphereProfiles, audioSections, greetings, playlistForSection } from './audioModel';
+import { Play, Pause, Square, SkipForward, Volume2, VolumeX, ChevronUp, ChevronDown, Plus, Mic, Radio, Trash2, X } from 'lucide-react';
+import { atmosphereProfiles, audioSections, createPlaylist, deletePlaylist, greetings, movePlaylist as movePlaylistOrder, movePlaylistTrack, playlistForSection, renamePlaylist, setPlaylistTrack } from './audioModel';
 import { newId } from './Editor';
-import { PageTitle } from './Views';
+import { PageTitle, SectionHeading } from './Views';
 import { MusicBank, Waveform } from './MusicBank';
 import { Laurel } from './ImperialArt';
 import { getAudioFile, putAudioFile } from './storage';
@@ -67,6 +67,7 @@ export function AtmosphereStudio({ config, update, player, initialTab = 'Profile
     return () => synth.removeEventListener('voiceschanged', refresh);
   }, []);
   const list = config.playlists.find(p => p.id === selected);
+  const playlistTrackIds = Array.isArray(list?.trackIds) ? list.trackIds : [];
   const patch = values => update(c => ({ ...c, ...values }));
   const voice = values => update(c => ({ ...c, voice: { ...c.voice, ...values } }));
   async function addGreeting(e, profile) {
@@ -98,11 +99,19 @@ export function AtmosphereStudio({ config, update, player, initialTab = 'Profile
     e.preventDefault();
     if (!name.trim()) return;
     const id = newId();
-    update(c => ({ ...c, playlists: [...c.playlists, { id, name: name.trim(), trackIds: [] }] }));
+    update(c => createPlaylist(c, name, id));
     setSelected(id); setName('');
   }
-  function changeList(fn) {
-    update(c => ({ ...c, playlists: c.playlists.map(p => p.id === selected ? fn(p) : p) }));
+  function movePlaylist(offset) {
+    update(c => movePlaylistOrder(c, selected, offset));
+  }
+  function removePlaylist() {
+    if (!list) return;
+    if (config.playlists.length <= 1) { setMessage('Keep at least one playlist in your sound bank.'); return; }
+    if (!window.confirm(`Delete “${list.name}”? Tracks remain in your music bank.`)) return;
+    const fallbackId = config.playlists.find(item => item.id !== selected)?.id || '';
+    update(c => deletePlaylist(c, selected));
+    setSelected(fallbackId); setMessage('Playlist deleted. Its tracks remain in the music bank.');
   }
   const playlistSelect = (value, onChange) => <select value={value} onChange={e => onChange(e.target.value)}>
     {config.playlists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>;
@@ -126,19 +135,20 @@ export function AtmosphereStudio({ config, update, player, initialTab = 'Profile
       <form className="studio-inline" onSubmit={addPlaylist}><input aria-label="New playlist name" placeholder="New playlist name" value={name} onChange={e => setName(e.target.value)} required/>
         <button className="outline-button"><Plus size={15}/> Create</button></form>
       <label>Choose playlist{playlistSelect(selected, setSelected)}</label>
-      {list && <><label>Playlist name<input value={list.name} onChange={e => changeList(p => ({ ...p, name: e.target.value }))}/></label>
-        <div className="playlist-order-actions"><button className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === 0} onClick={() => update(c => { const items = [...c.playlists], i = items.findIndex(p => p.id === selected); [items[i - 1], items[i]] = [items[i], items[i - 1]]; return { ...c, playlists: items }; })}><ChevronUp size={15}/> Move playlist up</button>
-          <button className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === config.playlists.length - 1} onClick={() => update(c => { const items = [...c.playlists], i = items.findIndex(p => p.id === selected); [items[i + 1], items[i]] = [items[i], items[i + 1]]; return { ...c, playlists: items }; })}><ChevronDown size={15}/> Move playlist down</button></div>
+      {list && <><label>Playlist name<input value={list.name} onChange={e => update(c => renamePlaylist(c, list.id, e.target.value))}/></label>
+        <div className="playlist-order-actions"><button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === 0} onClick={() => movePlaylist(-1)}><ChevronUp size={15}/> Move playlist up</button>
+          <button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === config.playlists.length - 1} onClick={() => movePlaylist(1)}><ChevronDown size={15}/> Move playlist down</button></div>
         <p className="source-note">Select tracks from your sound bank. Playback follows the order shown.</p>
-        {config.tracks.map(t => <Toggle key={t.id} label={t.name} checked={list.trackIds.includes(t.id)}
-          onChange={checked => changeList(p => ({ ...p, trackIds: checked ? [...p.trackIds, t.id] : p.trackIds.filter(id => id !== t.id) }))}/>)}
-        <ol className="track-order">{list.trackIds.map((id, i) => <li key={id}><span>{config.tracks.find(t => t.id === id)?.name}</span>
-          <button className="icon-control" disabled={!i} aria-label="Move track up" onClick={() => changeList(p => {
-            const ids = [...p.trackIds]; [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return { ...p, trackIds: ids };
-          })}><ChevronUp size={15}/></button><button className="icon-control" disabled={i === list.trackIds.length - 1} aria-label="Move track down" onClick={() => changeList(p => {
-            const ids = [...p.trackIds]; [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; return { ...p, trackIds: ids };
-          })}><ChevronDown size={15}/></button></li>)}</ol>
-        <button className="outline-button" onClick={() => player.play(list.id, null, true)}><Play size={15}/> Play playlist</button></>}
+        {config.tracks.map(t => <Toggle key={t.id} label={t.name} checked={playlistTrackIds.includes(t.id)}
+          onChange={checked => update(c => setPlaylistTrack(c, selected, t.id, checked))}/>)}
+        <ol className="track-order">{playlistTrackIds.map((id, i) => {
+          const track = config.tracks.find(item => item.id === id);
+          return <li key={id}><span>{track?.name || `Unavailable track · ${id}`}</span>
+            {track ? <><button type="button" className="icon-control" disabled={!i} aria-label={`Move ${track.name} up`} onClick={() => update(c => movePlaylistTrack(c, selected, id, -1))}><ChevronUp size={15}/></button><button type="button" className="icon-control" disabled={i === playlistTrackIds.length - 1} aria-label={`Move ${track.name} down`} onClick={() => update(c => movePlaylistTrack(c, selected, id, 1))}><ChevronDown size={15}/></button></> : <button type="button" className="icon-control" aria-label="Remove unavailable track from playlist" onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={14}/></button>}
+          </li>;
+        })}</ol>
+        {!playlistTrackIds.length && <p className="empty-state">This playlist is empty. Choose tracks above to build it.</p>}
+        <div className="playlist-order-actions"><button type="button" className="outline-button" onClick={() => player.play(list.id, null, true)}><Play size={15}/> Play playlist</button><button type="button" className="danger-button" onClick={removePlaylist}><Trash2 size={15}/> Delete playlist</button></div></>}
     </section>}
     {tab === 'Automation' && <div className="studio-grid">
       <section className="studio-card"><h2>Playback settings</h2>

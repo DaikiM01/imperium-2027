@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultAudio, normalizeAudio, playlistForSection, nextUnplayedId, greetingFor, greetings, attemptPlayback,
-  catalogLabels, isPlayable, playableIds, assignSectionTrack, supportedMusicLink } from '../src/audioModel.js';
+  catalogLabels, isPlayable, playableIds, assignSectionTrack, supportedMusicLink, createPlaylist, renamePlaylist,
+  movePlaylist, deletePlaylist, setPlaylistTrack, movePlaylistTrack } from '../src/audioModel.js';
 import { workspaceBackup, parseWorkspaceBackup } from '../src/backupFormat.js';
 
 test('audio is silent by default and section mappings follow profile selections', () => {
@@ -87,4 +88,25 @@ test('audio normalization adds requested playlists without replacing account pla
     .every(name => normalized.playlists.some(p => p.name === name)));
   assert.equal(normalized.sectionPlaylists.Atmosphere, 'custom');
   assert.deepEqual(normalized.tracks.map(t => t.id), source.tracks.map(t => t.id));
+});
+
+test('playlist creation, rename, reorder, track management and deletion preserve assignments safely', () => {
+  let config = defaultAudio();
+  config = createPlaylist(config, '  Research  ', 'research');
+  assert.equal(config.playlists.at(-1).name, 'Research');
+  config = renamePlaylist(config, 'research', 'Research 2');
+  config = movePlaylist(config, 'research', -1);
+  assert.equal(config.playlists.at(-2).id, 'research');
+  config = setPlaylistTrack(config, 'research', 'track-a', true);
+  config = setPlaylistTrack(config, 'research', 'track-b', true);
+  config = setPlaylistTrack(config, 'research', 'track-a', true);
+  config = movePlaylistTrack(config, 'research', 'track-b', -1);
+  assert.deepEqual(config.playlists.find(item => item.id === 'research').trackIds, ['track-b', 'track-a']);
+  config = { ...config, profilePlaylists: { ...config.profilePlaylists, ambience: 'research' },
+    sectionPlaylists: { ...config.sectionPlaylists, Atmosphere: 'research' } };
+  const removed = deletePlaylist(config, 'research');
+  assert.equal(removed.playlists.some(item => item.id === 'research'), false);
+  assert.equal(removed.profilePlaylists.ambience, removed.playlists[0].id);
+  assert.equal(removed.sectionPlaylists.Atmosphere, removed.playlists[0].id);
+  assert.equal(deletePlaylist({ playlists: [{ id: 'only' }] }, 'only').playlists.length, 1);
 });

@@ -97,20 +97,127 @@ export function defaultAudio() {
       timeGreetings: { morning: 'morning', afternoon: 'welcome', evening: 'review' } },
   };
 }
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function normalizeRecordId(rawId, prefix, index, used) {
+  const base = rawId === null || rawId === undefined || String(rawId).trim() === '' ? `${prefix}-${index + 1}` : String(rawId);
+  let id = base, suffix = 1;
+  while (used.has(id)) id = `${base}-${suffix++}`;
+  used.add(id);
+  return id;
+}
+function normalizeAudioTracks(value) {
+  if (!Array.isArray(value)) return null;
+  const used = new Set();
+  return value.map((raw, index) => {
+    const track = isRecord(raw) ? raw : { legacyValue: raw };
+    const id = normalizeRecordId(track.id, 'legacy-track', index, used);
+    const rawVolume = Number(track.volume);
+    return {
+      ...track,
+      id,
+      name: typeof track.name === 'string' ? track.name : typeof track.title === 'string' ? track.title : `Untitled track ${index + 1}`,
+      artist: typeof track.artist === 'string' ? track.artist : '',
+      favorite: Boolean(track.favorite),
+      tags: Array.isArray(track.tags) ? track.tags.filter(tag => typeof tag === 'string') : [],
+      links: Array.isArray(track.links) ? track.links.filter(link => typeof link === 'string') : [],
+      volume: Number.isFinite(rawVolume) ? Math.max(0, Math.min(100, rawVolume)) : 100,
+      peaks: Array.isArray(track.peaks) ? track.peaks.filter(peak => Number.isFinite(Number(peak))).map(Number) : undefined,
+    };
+  });
+}
+function normalizeAudioPlaylists(value) {
+  if (!Array.isArray(value)) return null;
+  const used = new Set();
+  return value.map((raw, index) => {
+    const playlist = isRecord(raw) ? raw : { legacyValue: raw };
+    const rawTrackIds = Array.isArray(playlist.trackIds) ? playlist.trackIds
+      : Array.isArray(playlist.tracks) ? playlist.tracks
+        : typeof playlist.trackIds === 'string' && playlist.trackIds ? [playlist.trackIds] : [];
+    const trackIds = rawTrackIds.map(track => isRecord(track) ? track.id : track)
+      .filter(trackId => typeof trackId === 'string' || typeof trackId === 'number')
+      .map(String);
+    return {
+      ...playlist,
+      id: normalizeRecordId(playlist.id, 'legacy-playlist', index, used),
+      name: typeof playlist.name === 'string' ? playlist.name : typeof raw === 'string' ? raw : `Playlist ${index + 1}`,
+      trackIds: [...new Set(trackIds)],
+    };
+  });
+}
 export function normalizeAudio(value) {
   const base = defaultAudio();
-  const tracks = value?.tracks || [];
-  const migrated = value && !value.catalogVersion
-    ? [...tracks, ...base.tracks.filter(t => !tracks.some(old => old.id === t.id))] : value ? tracks : base.tracks;
-  return { ...base, ...value, voice: { ...base.voice, ...value?.voice,
-    deviceVoices: { ...base.voice.deviceVoices, ...value?.voice?.deviceVoices },
-    recordings: { ...base.voice.recordings, ...value?.voice?.recordings },
-    cloudRecordings: { ...base.voice.cloudRecordings, ...value?.voice?.cloudRecordings },
-    timeGreetings: { ...base.voice.timeGreetings, ...value?.voice?.timeGreetings } },
-    catalogVersion: 1, tracks: migrated,
-    playlists: value?.playlists ? [...value.playlists, ...base.playlists.filter(p => !value.playlists.some(existing => existing.id === p.id))] : base.playlists,
-    profilePlaylists: { ...base.profilePlaylists, ...value?.profilePlaylists },
-    sectionPlaylists: { ...base.sectionPlaylists, ...value?.sectionPlaylists } };
+  const source = isRecord(value) ? value : {};
+  const storedTracks = normalizeAudioTracks(source.tracks);
+  const tracks = storedTracks === null ? base.tracks : source.catalogVersion ? storedTracks
+    : [...storedTracks, ...base.tracks.filter(track => !storedTracks.some(old => old.id === track.id))];
+  const storedPlaylists = normalizeAudioPlaylists(source.playlists);
+  const playlists = storedPlaylists === null ? base.playlists
+    : [...storedPlaylists, ...base.playlists.filter(playlist => !storedPlaylists.some(existing => existing.id === playlist.id))];
+  const inputVoice = isRecord(source.voice) ? source.voice : {};
+  const inputDeviceVoices = isRecord(inputVoice.deviceVoices) ? inputVoice.deviceVoices : {};
+  const inputRecordings = isRecord(inputVoice.recordings) ? inputVoice.recordings : {};
+  const inputCloudRecordings = isRecord(inputVoice.cloudRecordings) ? inputVoice.cloudRecordings : {};
+  const inputTimeGreetings = isRecord(inputVoice.timeGreetings) ? inputVoice.timeGreetings : {};
+  const profilePlaylists = isRecord(source.profilePlaylists) ? source.profilePlaylists : {};
+  const sectionPlaylists = isRecord(source.sectionPlaylists) ? source.sectionPlaylists : {};
+  return { ...base, ...source, voice: { ...base.voice, ...inputVoice,
+    deviceVoices: { ...base.voice.deviceVoices, ...inputDeviceVoices },
+    recordings: { ...base.voice.recordings, ...inputRecordings },
+    cloudRecordings: { ...base.voice.cloudRecordings, ...inputCloudRecordings },
+    timeGreetings: { ...base.voice.timeGreetings, ...inputTimeGreetings } },
+    catalogVersion: 1, tracks, playlists,
+    profilePlaylists: { ...base.profilePlaylists, ...profilePlaylists },
+    sectionPlaylists: { ...base.sectionPlaylists, ...sectionPlaylists } };
+}
+export function createPlaylist(config, name, id) {
+  const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  if (!cleanName || !id || playlists.some(playlist => playlist.id === id)) return config;
+  return { ...config, playlists: [...playlists, { id, name: cleanName, trackIds: [] }] };
+}
+export function renamePlaylist(config, id, name) {
+  const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
+  if (!playlists.some(playlist => playlist.id === id)) return config;
+  return { ...config, playlists: playlists.map(playlist => playlist.id === id ? { ...playlist, name: String(name ?? '') } : playlist) };
+}
+export function movePlaylist(config, id, offset) {
+  const playlists = Array.isArray(config?.playlists) ? [...config.playlists] : [];
+  const index = playlists.findIndex(playlist => playlist.id === id), target = index + offset;
+  if (!Number.isInteger(offset) || index < 0 || target < 0 || target >= playlists.length) return config;
+  [playlists[index], playlists[target]] = [playlists[target], playlists[index]];
+  return { ...config, playlists };
+}
+export function deletePlaylist(config, id) {
+  const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
+  if (!playlists.some(playlist => playlist.id === id) || playlists.length <= 1) return config;
+  const remaining = playlists.filter(playlist => playlist.id !== id), fallback = remaining[0]?.id || '';
+  const profilePlaylists = Object.fromEntries(Object.entries(isRecord(config.profilePlaylists) ? config.profilePlaylists : {})
+    .map(([profile, playlistId]) => [profile, playlistId === id ? fallback : playlistId]));
+  const sectionPlaylists = Object.fromEntries(Object.entries(isRecord(config.sectionPlaylists) ? config.sectionPlaylists : {})
+    .map(([section, playlistId]) => [section, playlistId === id ? (fallback || 'profile:ambience') : playlistId]));
+  return { ...config, playlists: remaining, profilePlaylists, sectionPlaylists };
+}
+export function setPlaylistTrack(config, playlistId, trackId, included) {
+  const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
+  if (!playlists.some(playlist => playlist.id === playlistId)) return config;
+  return { ...config, playlists: playlists.map(playlist => {
+    if (playlist.id !== playlistId) return playlist;
+    const trackIds = Array.isArray(playlist.trackIds) ? playlist.trackIds : [];
+    return { ...playlist, trackIds: included ? [...new Set([...trackIds, trackId])] : trackIds.filter(id => id !== trackId) };
+  }) };
+}
+export function movePlaylistTrack(config, playlistId, trackId, offset) {
+  const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
+  let moved = false;
+  const next = playlists.map(playlist => {
+    if (playlist.id !== playlistId || !Array.isArray(playlist.trackIds)) return playlist;
+    const trackIds = [...playlist.trackIds], index = trackIds.indexOf(trackId), target = index + offset;
+    if (!Number.isInteger(offset) || index < 0 || target < 0 || target >= trackIds.length) return playlist;
+    [trackIds[index], trackIds[target]] = [trackIds[target], trackIds[index]];
+    moved = true;
+    return { ...playlist, trackIds };
+  });
+  return moved ? { ...config, playlists: next } : config;
 }
 export function playlistForSection(config, section) {
   const selection = config.sectionPlaylists[section] || 'profile:ambience';

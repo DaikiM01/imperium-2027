@@ -28,6 +28,7 @@ import { buildTradeRecord } from './tradingAnalytics';
 import { AmbientBackground, PersonalHome, PersonalizationView, PersonalInspiration, PersonalEmblem } from './PersonalExperience';
 import { normalizePersonalization } from './personalization';
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
+import { RecoveryBoundary } from './RecoveryBoundary.jsx';
 import './styles.css';
 import './layout.css';
 import './imperium.css';
@@ -250,10 +251,10 @@ function App({ onSignOut }) {
         <div className="today"><span className="live-dot"/> {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}</div>
         <button className="small-icon" aria-label="Personalization" onClick={() => go('Personalization')}><SlidersHorizontal size={18}/></button>
         <button className="small-icon" aria-label="Workspace settings" onClick={() => open('settings')}><Settings size={18}/></button>
-        {ready && <AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go} moreOpen={more}/>}
+        {ready && <RecoveryBoundary key={section} label="Atmosphere player" navigationLabel="Open Atmosphere" onNavigate={() => go('Atmosphere')}><AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go} moreOpen={more}/></RecoveryBoundary>}
       </header>
       {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
-      {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <div className="page-content page-enter" key={page}>
+      {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <RecoveryBoundary key={page} label={page === 'Atmosphere' ? 'Atmosphere and playlists' : page} onNavigate={() => { setMore(false); go('Overview'); }}><div className="page-content page-enter">
         {page === 'Home' && <PersonalHome prefs={personal} model={model} go={go}/>}
         {page === 'Personalization' && <PersonalizationView prefs={personal} update={updatePersonal} reduced={reduced}/>}
         {page === 'Overview' && <CommandDashboard {...content} personal={personal}/>}
@@ -274,7 +275,7 @@ function App({ onSignOut }) {
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
           <button key={label} onClick={() => go(label)}><Icon size={18}/>{label}<ChevronRight size={15}/></button>)}
           <button onClick={() => go('Trading zone', 'lab')}><span>369</span>Research laboratory<ChevronRight size={15}/></button></div>}
-      </div>}
+      </div></RecoveryBoundary>}
     </main>
     <nav className="mobile-nav" aria-label="Mobile navigation">
       {[
@@ -392,4 +393,4 @@ function App({ onSignOut }) {
     {backupOpen && <WorkspaceBackup model={model} records={research} onClose={() => setBackupOpen(false)} onRestore={restoreBackup}/>}
   </div>;
 }
-createRoot(document.getElementById('root')).render(<AuthGate><App/></AuthGate>);
+createRoot(document.getElementById('root')).render(<RecoveryBoundary label="IMPERIUM workspace" navigationLabel="Reload workspace" onNavigate={() => window.location.assign(window.location.pathname)}><AuthGate><App/></AuthGate></RecoveryBoundary>);
