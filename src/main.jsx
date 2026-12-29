@@ -9,7 +9,7 @@ import { legacyData, readWorkspace, writeWorkspace, restoreWorkspace, getStorage
 import { Laurel } from './ImperialArt';
 import {
   navGroups, GoalsView, HabitsView, JournalView, ReviewsView,
-  BoardView, AchievementsView, PhilosophyView,
+  AchievementsView, PhilosophyView,
 } from './Views';
 import { Editor, Field, TextField, PictureField, nullableNumber, newId } from './Editor';
 import { books, readingState, normalizeReading } from './library';
@@ -27,7 +27,9 @@ import { TradingPlanner } from './TradingPlanner';
 import { TradingJournal } from './TradingJournal';
 import { buildTradeRecord } from './tradingAnalytics';
 import { AmbientBackground, PersonalHome, PersonalizationView, PersonalInspiration, PersonalEmblem } from './PersonalExperience';
-import { normalizePersonalization } from './personalization';
+import { VisionBoardPage } from './VisionBoardPage.jsx';
+import { normalizePersonalization, themes } from './personalization';
+import { AUDI_ALTERNATE_IMAGE, createDefaultFeaturedReward, createDefaultInspirations, deleteInspiration, moveBoardItem, normalizeFeaturedReward, normalizeInspirations, upsertInspiration } from './visionBoardModel.js';
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
 import { RecoveryBoundary } from './RecoveryBoundary.jsx';
 import './styles.css';
@@ -46,7 +48,8 @@ function initialWorkspace() {
   return {
     version: 1, name: old.name, goals: structuredClone(initialGoals), personalCode: createDefaultPersonalCode(),
     habits: initialHabits, history: {}, trades: [], reviews: {}, milestones: [],
-    reading: {}, archetypeImages: {}, teslaNotes: [], audio: defaultAudio(), appearance: { reducedEffects: false },
+    reading: {}, archetypeImages: {}, inspirations: createDefaultInspirations(themes), featuredReward: createDefaultFeaturedReward(),
+    teslaNotes: [], audio: defaultAudio(), appearance: { reducedEffects: false },
     journal: old.journal.map((item, i) => ({ ...item, id: 'legacy-journal-' + i })),
     board: [
       ...quotes.slice(0, 3).map(([quote], i) => ({ id: 'quote-' + i, title: 'Personal code', quote, picture: '' })),
@@ -114,6 +117,8 @@ function App({ onSignOut }) {
     readWorkspace().then(saved => {
       if (!active) return;
       if (saved) setModel({ ...initialWorkspace(), ...saved,
+        featuredReward: normalizeFeaturedReward(saved.featuredReward),
+        inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
         audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)) });
       const voice = normalizeAudio(saved?.audio).voice;
       let greeted = false;
@@ -149,7 +154,7 @@ function App({ onSignOut }) {
     if (next === 'Trading zone') setZoneSection(pillar === 'lab' ? 'Infinite Sequence' : pillar === 'academy' ? 'Academy' : 'Trading journal');
     setPage(next); setSelected(pillar); setMore(false); window.scrollTo({ top: 0 });
   }
-  function open(type, id) {
+  function open(type, id, scope) {
     if (type === 'toggle') {
       const habitId = typeof id === 'object' ? id.id : id;
       const date = typeof id === 'object' ? id.date : dayKey();
@@ -162,7 +167,7 @@ function App({ onSignOut }) {
       return;
     }
     if (type === 'trade' && id && typeof id === 'object' && id.clone) { setEditor({ type, id: null, draft: id.clone }); return; }
-    setEditor({ type, id });
+    setEditor({ type, id, scope });
   }
   function save(data, picture) {
     const { type, id } = editor;
@@ -179,6 +184,16 @@ function App({ onSignOut }) {
         audio: { ...m.audio, voice: { ...m.audio.voice, intro: data.intro === 'on' } } };
       if (type === 'book') return { ...m, reading: { ...m.reading, [id]: normalizeReading(data.status, data.progress, data.notes) } };
       if (type === 'archetype') return { ...m, archetypeImages: { ...m.archetypeImages, [id]: { picture, credit: data.credit || '' } } };
+      if (type === 'featured-reward') return { ...m, featuredReward: {
+        title: String(data.title || '').trim(), description: String(data.description || '').trim(), picture: picture || '',
+      } };
+      if (type === 'inspiration') {
+        const theme = editor.scope === 'phoenix' ? 'phoenix' : 'chosen';
+        const entry = { id: id || newId(), name: String(data.name || '').trim(), source: String(data.source || '').trim(),
+          description: String(data.description || '').trim(), picture: picture || '', credit: String(data.credit || '').trim() };
+        const inspirations = upsertInspiration(m.inspirations, theme, entry);
+        return { ...m, inspirations, archetypeImages: { ...(m.archetypeImages || {}), [entry.id]: { picture: entry.picture, credit: entry.credit } } };
+      }
       if (type === 'habit') return { ...m, habits: [...m.habits, { id: newId(), label: data.label.trim() }] };
       if (type === 'review') return { ...m, reviews: { ...m.reviews, [id]: { wins: data.wins, lessons: data.lessons, next: data.next } } };
       const item = { ...data, id: id || newId(), ...(type === 'trade' || type === 'board' ? { picture } : {}) };
@@ -196,6 +211,12 @@ function App({ onSignOut }) {
     setEditor(null);
   }
   function remove() {
+    if (editor.type === 'inspiration') {
+      const theme = editor.scope === 'phoenix' ? 'phoenix' : 'chosen';
+      setModel(m => ({ ...m, inspirations: deleteInspiration(m.inspirations, theme, editor.id) }));
+      setEditor(null);
+      return;
+    }
     const key = { trade: 'trades', journal: 'journal', board: 'board', milestone: 'milestones', 'tesla-note': 'teslaNotes' }[editor.type];
     if (key) setModel(m => ({ ...m, [key]: m[key].filter(x => x.id !== editor.id) }));
     setEditor(null);
@@ -203,7 +224,8 @@ function App({ onSignOut }) {
   async function restoreBackup({ workspace, records, audioFiles }) {
     await writes.current.catch(() => {});
     player.stop();
-    const restored = { ...initialWorkspace(), ...workspace, audio: normalizeAudio(workspace.audio) };
+    const restored = { ...initialWorkspace(), ...workspace, featuredReward: normalizeFeaturedReward(workspace.featuredReward),
+      inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio) };
     await restoreWorkspace(restored, records, audioFiles);
     setModel(restored);
     setResearch(records);
@@ -235,11 +257,15 @@ function App({ onSignOut }) {
     : type === 'milestone' ? model.milestones.find(x => x.id === id)
     : type === 'book' ? readingState(model, id)
     : type === 'archetype' ? model.archetypeImages[id]
+    : type === 'featured-reward' ? model.featuredReward
+    : type === 'inspiration' ? normalizeInspirations(model.inspirations, themes, model.archetypeImages)[editor.scope === 'phoenix' ? 'phoenix' : 'chosen'].find(entry => entry.id === id)
     : type === 'tesla-note' ? model.teslaNotes.find(x => x.id === id) : null;
   const titles = { goal: 'Edit goal tracker', settings: 'Your space', habit: 'Add habit', trade: id ? 'Edit trade' : 'New trade',
     journal: id ? 'Edit reflection' : 'New reflection', board: id ? 'Edit board item' : 'New board item',
     review: 'Write review', milestone: id ? 'Edit milestone' : 'New milestone',
-    book: 'Reading progress', archetype: 'Portrait and credit', 'tesla-note': id ? 'Edit Tesla note' : 'New Tesla note' };
+    book: 'Reading progress', archetype: 'Portrait and credit', 'featured-reward': 'Featured reward',
+    inspiration: id ? 'Edit personal inspiration' : 'Add personal inspiration', 'tesla-note': id ? 'Edit Tesla note' : 'New Tesla note' };
+  const boardPosition = type === 'board' && id ? model.board.findIndex(entry => entry.id === id) : -1;
   const content = { model, go, open, updateModel: change => setModel(change) };
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}>
     <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
@@ -266,11 +292,11 @@ function App({ onSignOut }) {
           updateTrading={(key, fn) => setModel(m => ({...m, [key]:fn(m[key] || {})}))}/>}
         {page === 'Personal journal' && <JournalView {...content}/>}
         {page === 'Reviews' && <ReviewsView {...content}/>}
-        {page === 'Vision board' && <BoardView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open}/>}/>}
+        {page === 'Vision board' && <VisionBoardPage {...content} personal={personal}/>}
         {page === 'Achievements' && <AchievementsView {...content}/>}
         {page === 'Philosophy' && <PhilosophyView {...content}/ >}
         {page === 'The Library' && <LibraryView {...content} updateBook={(id, value) => setModel(m => ({ ...m, reading: { ...m.reading, [id]: value } }))}/>}
-        {page === 'The Archetypes' && <ArchetypesView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open}/>}/>}
+        {page === 'The Archetypes' && <ArchetypesView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open} updateModel={content.updateModel}/>}/>}
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}
         {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : 'Profiles'} config={model.audio} update={updateAudio} player={player}/>}
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
@@ -296,7 +322,7 @@ function App({ onSignOut }) {
     {entryOpen && <StewardEntry config={model.audio} reduced={reduced} entering={entering}
       onEnter={music => finishEntry(true, music)} onSkip={() => finishEntry(false)}/>}
     {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} onClose={() => setEditor(null)} onSave={save}
-      onDelete={id && ['trade','journal','board','milestone','tesla-note'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
+      onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
       {pictureProps => <>
         {type === 'goal' && <>
           <Field label="Goal name" name="title" value={item.title} required maxLength={100}/>
@@ -357,9 +383,30 @@ function App({ onSignOut }) {
           <p className="form-note">Realized results are recorded separately from savings. Future returns are uncertain.</p>
         </>}
         {type === 'board' && <>
-          <Field label="Title" name="title" value={item?.title} required maxLength={100}/>
-          <TextField label="Quote or intention" name="quote" value={item?.quote} maxLength={350}/>
+          <Field label="Title" name="title" value={item?.title} required maxLength={240}/>
+          <TextField label="Optional note, description or quote" name="quote" value={item?.quote ?? item?.description ?? item?.note} maxLength={6000}/>
           <PictureField {...pictureProps}/>
+          {id && <div className="vision-order-controls"><span className="eyebrow">CARD ORDER</span>
+            <button type="button" className="outline-button" disabled={boardPosition <= 0} onClick={() => setModel(current => ({ ...current, board: moveBoardItem(current.board, id, -1) }))}>Move earlier</button>
+            <button type="button" className="outline-button" disabled={boardPosition < 0 || boardPosition >= model.board.length - 1} onClick={() => setModel(current => ({ ...current, board: moveBoardItem(current.board, id, 1) }))}>Move later</button>
+          </div>}
+        </>}
+        {type === 'featured-reward' && <>
+          <Field label="Title" name="title" value={item?.title} required maxLength={180}/>
+          <TextField label="Optional description" name="description" value={item?.description} maxLength={3000}/>
+          <PictureField {...pictureProps}/>
+          <div className="reward-image-presets"><span className="eyebrow">SAVED IMAGE OPTIONS</span>
+            <button type="button" className="outline-button" onClick={() => pictureProps.setPicture('/images/ferrari-kiambu-01.jpg')}>Use Ferrari concept image</button>
+            <button type="button" className="outline-button" onClick={() => pictureProps.setPicture(AUDI_ALTERNATE_IMAGE)}>Use Black Audi R8 image</button>
+          </div>
+          <p className="form-note">You can also upload a picture you have permission to use. Your selection is saved with this account.</p>
+        </>}
+        {type === 'inspiration' && <>
+          <Field label="Name" name="name" value={item?.name} required maxLength={160}/>
+          <Field label="Source or role" name="source" value={item?.source} maxLength={240}/>
+          <TextField label="Description" name="description" value={item?.description} maxLength={4000}/>
+          <PictureField {...pictureProps}/>
+          <Field label="Image credit / source (optional)" name="credit" value={item?.credit} maxLength={500}/>
         </>}
         {type === 'review' && <>
           <TextField label="Wins" name="wins" value={item?.wins}/>

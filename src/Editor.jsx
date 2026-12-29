@@ -24,7 +24,7 @@ export function Editor({ title, children, onClose, onSave, onDelete, initialPict
         e.preventDefault();
         if (!busy && !error) onSave(Object.fromEntries(new FormData(e.currentTarget)), picture);
       }}>
-        {typeof children === 'function' ? children({ choosePicture, picture, clearPicture: () => { setPicture(''); setError(''); } }) : children}
+        {typeof children === 'function' ? children({ choosePicture, picture, setPicture, clearPicture: () => { setPicture(''); setError(''); } }) : children}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
           {onDelete && <button type="button" className="danger-button" onClick={() => confirmDelete ? onDelete() : setConfirmDelete(true)}><Trash2 size={15}/> {confirmDelete ? 'Confirm delete' : 'Delete'}</button>}
