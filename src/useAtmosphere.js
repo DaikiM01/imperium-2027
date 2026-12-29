@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAudioFile } from './storage';
+import { signedPrivateAudioUrl } from './privateAudioStorage';
 import { nextTrackId, nextUnplayedId, attemptPlayback, playlistForSection, playableIds } from './audioModel';
 import { playSteward, stopSteward, prepareSteward } from './stewardVoice';
 
@@ -17,10 +18,12 @@ export function useAtmosphere(config, section, ready) {
   const [notice, setNotice] = useState('');
   const masculineRecording = config.voice.recordings?.masculine;
   const feminineRecording = config.voice.recordings?.feminine;
+  const masculineCloudRecording = config.voice.cloudRecordings?.masculine;
+  const feminineCloudRecording = config.voice.cloudRecordings?.feminine;
   useEffect(() => {
     if (!ready) return;
-    return prepareSteward([masculineRecording, feminineRecording]);
-  }, [ready, masculineRecording, feminineRecording]);
+    return prepareSteward([masculineRecording, feminineRecording], { masculine: masculineCloudRecording, feminine: feminineCloudRecording });
+  }, [ready, masculineRecording, feminineRecording, masculineCloudRecording, feminineCloudRecording]);
   const update = useCallback(patch => {
     stateRef.current = { ...stateRef.current, ...patch };
     setPlayback(p => ({ ...p, ...patch }));
@@ -34,11 +37,16 @@ export function useAtmosphere(config, section, ready) {
   const cancelFade = useCallback(() => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
   const urlFor = useCallback(async id => {
     if (urls.current.has(id)) return urls.current.get(id);
-    const file = await getAudioFile(id);
-    if (!file?.blob) throw new Error('Audio file is unavailable on this device.');
-    const url = URL.createObjectURL(file.blob);
-    urls.current.set(id, url);
-    return url;
+    let file = null;
+    try { file = await getAudioFile(id); } catch {}
+    if (file?.blob) {
+      const url = URL.createObjectURL(file.blob);
+      urls.current.set(id, url);
+      return url;
+    }
+    const track = latest.current.config.tracks.find(item => item.id === id);
+    if (track?.storagePath && track.cloudSyncedAt) return signedPrivateAudioUrl(track.storagePath);
+    throw new Error('Audio file is unavailable on this device.');
   }, []);
   const pause = useCallback(() => {
     generation.current++; opted.current = false; playingRef.current = false; cancelFade();
@@ -140,14 +148,22 @@ export function useAtmosphere(config, section, ready) {
     if (!c.voice.enabled || c.muted || c.silent) return false;
     if (context === 'milestone' && !c.voice.milestones || context === 'weekly' && !c.voice.weekly) return false;
     setNotice('');
-    return playSteward(c.voice, context, c.volume / 100, setNotice);
-  }, []);
+    const engine = engines.current[active.current];
+    const trackId = stateRef.current.track;
+    const duck = () => { if (playingRef.current) engine.volume = volumeFor(trackId) * .25; };
+    const restore = () => { if (playingRef.current && stateRef.current.track === trackId) engine.volume = volumeFor(trackId); };
+    return playSteward(c.voice, context, c.volume / 100, setNotice, { onStart: duck, onEnd: restore });
+  }, [volumeFor]);
   const previewVoice = useCallback(profile => {
     const c = latest.current.config;
     if (c.muted || c.silent) { setNotice('Unmute audio to preview a voice.'); return false; }
     setNotice('');
-    return playSteward({...c.voice, profile, greeting:'welcome'}, 'welcome', c.volume / 100, setNotice);
-  }, []);
+    const engine = engines.current[active.current];
+    const trackId = stateRef.current.track;
+    const duck = () => { if (playingRef.current) engine.volume = volumeFor(trackId) * .25; };
+    const restore = () => { if (playingRef.current && stateRef.current.track === trackId) engine.volume = volumeFor(trackId); };
+    return playSteward({...c.voice, profile, greeting:'welcome'}, 'welcome', c.volume / 100, setNotice, { onStart: duck, onEnd: restore });
+  }, [volumeFor]);
   useEffect(() => {
     const pair = engines.current;
     const ended = event => {

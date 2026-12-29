@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Menu, Settings, ChevronRight, X, Search, SlidersHorizontal } from 'lucide-react';
 import { initialGoals, initialHabits, quotes, dayKey } from './data';
 import { setHabitCompletion } from './habitModel';
-import { legacyData, readWorkspace, writeWorkspace, restoreWorkspace } from './storage';
+import { legacyData, readWorkspace, writeWorkspace, restoreWorkspace, getStorageUser } from './storage';
 import { Laurel } from './ImperialArt';
 import {
   navGroups, GoalsView, HabitsView, JournalView, ReviewsView,
@@ -76,7 +76,7 @@ function App({ onSignOut }) {
   const [model, setModel] = useState(initialWorkspace);
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState('');
-  const [page, setPage] = useState('Home');
+  const [page, setPage] = useState(() => window.matchMedia('(max-width: 700px)').matches ? 'Overview' : 'Home');
   const [selected, setSelected] = useState('');
   const [editor, setEditor] = useState(null);
   const [more, setMore] = useState(false);
@@ -91,6 +91,7 @@ function App({ onSignOut }) {
   const [academyChapterJump, setAcademyChapterJump] = useState('');
   const writes = useRef(Promise.resolve());
   const section = page === 'Trading zone' ? zoneSection : page;
+  const greetingSessionKey = 'imperium-voice-played:' + (getStorageUser() || 'authenticated');
   const player = useAtmosphere(model.audio, section, ready);
   const reduced = systemReduced || !!model.appearance?.reducedEffects;
   const personal = normalizePersonalization(model.personalization);
@@ -114,7 +115,7 @@ function App({ onSignOut }) {
         audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)) });
       const voice = normalizeAudio(saved?.audio).voice;
       let greeted = false;
-      try { greeted = sessionStorage.getItem('imperium-voice-played') === 'yes'; } catch {}
+      try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
       const hasVoice = voice.recordings[voice.profile] || voice.deviceVoices[voice.profile];
       if (voice.intro || voice.enabled && hasVoice && voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted)) setEntryOpen(true);
       setReady(true);
@@ -138,10 +139,10 @@ function App({ onSignOut }) {
   function go(next, pillar = '') {
     const voice = model.audio.voice;
     let greeted = false;
-    try { greeted = sessionStorage.getItem('imperium-voice-played') === 'yes'; } catch {}
+    try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
     if (next === 'Home' && page !== 'Home' && voice.trigger === 'home' && voice.frequency !== 'manual' &&
         (voice.frequency === 'visit' || !greeted) && player.speak()) {
-      try { sessionStorage.setItem('imperium-voice-played', 'yes'); } catch {}
+      try { sessionStorage.setItem(greetingSessionKey, 'yes'); } catch {}
     }
     if (next === 'Trading zone') setZoneSection(pillar === 'lab' ? 'Infinite Sequence' : pillar === 'academy' ? 'Academy' : 'Trading journal');
     setPage(next); setSelected(pillar); setMore(false); window.scrollTo({ top: 0 });
@@ -210,9 +211,9 @@ function App({ onSignOut }) {
     if (activate) {
       const voice = model.audio.voice;
       let greeted = false;
-      try { greeted = sessionStorage.getItem('imperium-voice-played') === 'yes'; } catch {}
+      try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
       if (voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted) && player.speak()) {
-        try { sessionStorage.setItem('imperium-voice-played', 'yes'); } catch {}
+        try { sessionStorage.setItem(greetingSessionKey, 'yes'); } catch {}
       }
       const list = playlistForSection(model.audio, 'Overview');
       if (music && list) player.play(list.id, null, true);
@@ -249,6 +250,7 @@ function App({ onSignOut }) {
         <div className="today"><span className="live-dot"/> {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}</div>
         <button className="small-icon" aria-label="Personalization" onClick={() => go('Personalization')}><SlidersHorizontal size={18}/></button>
         <button className="small-icon" aria-label="Workspace settings" onClick={() => open('settings')}><Settings size={18}/></button>
+        {ready && <AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go} moreOpen={more}/>}
       </header>
       {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
       {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <div className="page-content page-enter" key={page}>
@@ -275,15 +277,19 @@ function App({ onSignOut }) {
       </div>}
     </main>
     <nav className="mobile-nav" aria-label="Mobile navigation">
-      {[[ 'Home', navGroups[0][1] ], navGroups[1], navGroups[2], navGroups[3], navGroups[4]].map(([label, Icon]) => <button key={label} className={page === label ? 'selected' : ''} onClick={() => go(label)}>
-        <Icon size={19}/><span>{{ Home: 'Home', 'Goal pillars': 'Goals', Habits: 'Habits', 'Trading zone': 'Trade', 'Personal journal': 'Journal' }[label]}</span></button>)}
-      <button className={more || !['Home', ...navGroups.slice(1, 5).map(([label]) => label)].includes(page) ? 'selected' : ''} onClick={() => setMore(!more)} aria-expanded={more}><Menu size={19}/><span>More</span></button>
+      {[
+        ['Overview', navGroups[0][1], 'Home'],
+        [navGroups[2][0], navGroups[2][1], 'Habits'],
+        [navGroups[3][0], navGroups[3][1], 'Trading'],
+        [navGroups[4][0], navGroups[4][1], 'Journal'],
+      ].map(([target, Icon, label]) => <button key={label} className={page === target ? 'selected' : ''} onClick={() => go(target)}>
+        <Icon size={19}/><span>{label}</span></button>)}
+      <button className={more || !['Home', 'Overview', 'Habits', 'Trading zone', 'Personal journal'].includes(page) ? 'selected' : ''} onClick={() => setMore(!more)} aria-expanded={more}><Menu size={19}/><span>More</span></button>
     </nav>
     {more && <div className="more-sheet"><div className="dialog-heading"><h2>Workspace</h2><button className="small-icon" onClick={() => setMore(false)} aria-label="Close menu"><X size={18}/></button></div>
       <button className="nav-item" onClick={() => go('Overview')}>Dashboard</button>
       <button className="nav-item" onClick={() => go('Personalization')}>Personalization</button>
       <NavigationGroups items={navGroups} page={page} go={go} mobile/></div>}
-    {ready && <AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go}/>}
     {commandOpen && <CommandBar items={navGroups} go={go} onClose={() => setCommandOpen(false)}/>}
     {entryOpen && <StewardEntry config={model.audio} reduced={reduced} entering={entering}
       onEnter={music => finishEntry(true, music)} onSkip={() => finishEntry(false)}/>}

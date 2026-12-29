@@ -302,7 +302,7 @@
     height: calc(60px + env(safe-area-inset-bottom)); padding: 0 3px env(safe-area-inset-bottom);
     background: #191816f5; border-top: 1px solid #4b3d2d;
   }
-  .imperium .mobile-nav button { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 3px; padding: 6px 1px; font-size: 10px; color: #a59b89; }
+  .imperium .mobile-nav button { display: flex; flex: 1; min-width: 44px; min-height: 44px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 1px; font-size: 10px; color: #a59b89; }
   .imperium .mobile-nav button.selected { color: #e3c58b; }
   .more-sheet { display: block; position: fixed; z-index: 13; bottom: calc(60px + env(safe-area-inset-bottom)); left: 8px; right: 8px; padding: 15px; background: #24211c; border: 1px solid #554633; box-shadow: 0 -8px 30px #0007; }
   .more-sheet h2 { font: 500 21px Georgia, serif; margin: 0; }

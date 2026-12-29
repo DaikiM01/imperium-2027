@@ -48,6 +48,13 @@ export function habitQualifies(history = {}, habitValues = {}, date, habit) {
   return Number.isFinite(numeric) && numeric > 0 && (h.target == null || numeric >= h.target);
 }
 
+export function dailyHabitSummary(model = {}, date) {
+  const habits = (model.habits || []).map(normalizeHabit)
+    .filter(habit => habit.status === 'active' && habit.frequency !== 'weekly' && habitIsScheduled(habit, date));
+  const completed = habits.filter(habit => habitQualifies(model.history, model.habitValues, date, habit)).length;
+  return { habits, completed, total: habits.length, percent: habits.length ? Math.round(completed / habits.length * 100) : null };
+}
+
 export function setHabitCompletion(model = {}, habitId, date, value) {
   const habit = (model.habits || []).find(item => item.id === habitId);
   if (!habit || !dayPattern.test(date)) return model;

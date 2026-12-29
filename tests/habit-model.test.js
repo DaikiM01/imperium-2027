@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deleteHabit, habitPeriodSummary, habitQualifies, habitStreak, normalizeHabit, reorderHabit, restoreDeletedHabit, saveHabit, setHabitCompletion, setHabitStatus } from '../src/habitModel.js';
+import { dailyHabitSummary, deleteHabit, habitPeriodSummary, habitQualifies, habitStreak, normalizeHabit, reorderHabit, restoreDeletedHabit, saveHabit, setHabitCompletion, setHabitStatus } from '../src/habitModel.js';
 
 const base = { habits: [normalizeHabit({ id: 'gym', label: 'Gym' }), normalizeHabit({ id: 'read', label: 'Read' })], history: { '2027-01-01': ['read'] } };
 
@@ -53,4 +53,22 @@ test('streaks expose current and longest histories without changing unrelated re
   const model = { habits: [{ id: 'read', label: 'Read' }], history: { '2027-01-01': ['read'], '2027-01-02': ['read'], '2027-01-03': ['read'] } };
   assert.deepEqual(habitStreak(model, 'read', '2027-01-03'), { current: 3, longest: 3 });
   assert.equal(model.history['2027-01-03'][0], 'read');
+});
+
+
+test('daily command center summary only counts scheduled active habits and supports numeric progress', () => {
+  const model = {
+    habits: [
+      { id: 'done', label: 'Walk', trackingType: 'boolean', frequency: 'daily' },
+      { id: 'minutes', label: 'Read', trackingType: 'duration', target: 20, unit: 'minutes', frequency: 'daily' },
+      { id: 'paused', label: 'Paused', status: 'paused', frequency: 'daily' },
+      { id: 'monday', label: 'Weekly review', frequency: 'custom', weekdays: [1] },
+    ], history: { '2026-06-02': ['done'] }, habitValues: { '2026-06-02': { minutes: 12 } },
+  };
+  const summary = dailyHabitSummary(model, '2026-06-02');
+  assert.deepEqual(summary.habits.map(h => h.id), ['done', 'minutes']);
+  assert.equal(summary.completed, 1);
+  assert.equal(summary.total, 2);
+  assert.equal(summary.percent, 50);
+  assert.deepEqual(dailyHabitSummary({ habits: [] }, '2026-06-02'), { habits: [], completed: 0, total: 0, percent: null });
 });

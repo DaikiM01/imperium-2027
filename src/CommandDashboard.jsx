@@ -1,14 +1,24 @@
-import React from 'react';
-import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, GraduationCap, ChartNoAxesCombined, Flame, Layers3, Compass, Target } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, GraduationCap, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen } from 'lucide-react';
 import { pillars, quotes, dayKey, streak, goalProgress, formatMoney } from './data';
 import { pillarIcons } from './Views';
 import { PhoenixMark } from './PersonalExperience';
 import { themes } from './personalization';
+import { dailyHabitSummary, habitQualifies, habitValue, setHabitCompletion } from './habitModel';
+import { deviceTimeZone, formatLocalTime } from './personalization';
 
 const point = (radius, angle) => {
   const a = (angle - 90) * Math.PI / 180;
   return [160 + radius * Math.cos(a), 160 + radius * Math.sin(a)];
 };
+
+export function DisciplineEmblem({ theme = 'chosen', size = 48 }) {
+  if (theme === 'phoenix') return <span className="discipline-emblem" role="img" aria-label="Phoenix discipline emblem"><PhoenixMark size={size}/></span>;
+  return <svg className="discipline-emblem" role="img" width={size} height={size} viewBox="0 0 64 58" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-label="Chosen One wolf emblem">
+    <path d="M4 2 23 15 30 12 37 15 56 2 51 29 43 41 30 53 17 41 9 29Z M4 2 17 26 30 33 43 26 56 2 M17 26 15 34 30 44 45 34 43 26 M25 41 30 45 35 41 M30 45v8"/>
+    <path d="m17 28 8 3m18-3-8 3" strokeWidth="2.5"/>
+  </svg>;
+}
 
 export function CommandRadar({ complete = 0, total = 0, theme = 'chosen' }) {
   const fraction = total ? complete / total : 0;
@@ -51,11 +61,31 @@ function Objective({ id, goal, onClick }) {
   </button>;
 }
 
-export function CommandDashboard({ model, go, open, personal }) {
-  const today = dayKey(), checked = model.history[today] || [];
-  const complete = model.habits.filter(h => checked.includes(h.id)).length;
-  const pending = [...model.habits].sort((a,b) => Number(checked.includes(a.id)) - Number(checked.includes(b.id))).slice(0, 4);
-  const trades = model.trades.filter(t => t.pnl !== null && t.pnl !== '' && t.pnl !== undefined && Number.isFinite(Number(t.pnl)));
+function DailyHabit({ habit, model, today, updateModel }) {
+  const value = habitValue(model.history, model.habitValues, today, habit);
+  const done = habitQualifies(model.history, model.habitValues, today, habit);
+  const setValue = next => updateModel(current => setHabitCompletion(current, habit.id, today, next));
+  if (habit.trackingType === 'boolean') return <button className={'priority-row ' + (done ? 'done' : '')}
+    aria-pressed={done} onClick={() => setValue(!done)}>
+    <span className="priority-check">{done && <Check size={13}/>}</span><span>{habit.label}</span>
+    <small className="priority-action">{done ? 'Undo' : 'Complete'}</small>
+  </button>;
+  return <div className={'priority-row priority-number-row ' + (done ? 'done' : '')}>
+    <label className="priority-number-label"><span>{habit.label}</span><small>{habit.unit}{habit.target != null ? ' · target ' + habit.target : ''}</small></label>
+    <input aria-label={habit.label + ' progress'} type="number" min="0" step="any" max={habit.target ?? undefined}
+      value={value || ''} onChange={event => setValue(event.target.value)}/>
+    <button type="button" className="priority-action" aria-pressed={done} onClick={() => setValue(done ? 0 : (habit.target ?? 1))}>
+      {done ? 'Undo' : 'Complete'}
+    </button>
+  </div>;
+}
+
+export function CommandDashboard({ model, go, open, personal, updateModel = () => {} }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 1000); return () => window.clearInterval(timer); }, []);
+  const today = dayKey(now);
+  const daily = dailyHabitSummary(model, today);
+  const trades = (model.trades || []).filter(t => t.pnl !== null && t.pnl !== '' && t.pnl !== undefined && Number.isFinite(Number(t.pnl)));
   const pnl = trades.reduce((n,t) => n + Number(t.pnl), 0);
   const quote = quotes[Math.floor(new Date(today + 'T12:00:00').getTime() / 86400000) % quotes.length];
   const metrics = [
@@ -65,9 +95,15 @@ export function CommandDashboard({ model, go, open, personal }) {
     {label:'Realized trading P/L', Icon:ChartNoAxesCombined},
   ];
   return <>
+    <div className="mobile-command-intro">
+      <DisciplineEmblem theme={personal?.theme || 'chosen'} size={48}/>
+      <div><span className="system-kicker"><i/> PERSONAL SYSTEM</span><strong>Welcome back, Master.</strong>
+        <time dateTime={now.toISOString()}>{formatLocalTime(now, personal?.timeFormat || '24h', deviceTimeZone())} · {now.toLocaleDateString(undefined, {weekday:'long', month:'long', day:'numeric'})}</time>
+      </div>
+    </div>
     <div className="command-heading">
       <div><div className="system-kicker"><span/> {themes[personal?.theme || 'chosen'].name.toUpperCase()} <b>/</b> 01</div><h1>Command center</h1><p>Your objectives, discipline and financial records at a glance.</p></div>
-      <div className="command-date"><span className="live-dot"/> {new Date().toLocaleDateString('en-US', {weekday:'long', month:'short', day:'numeric'})}</div>
+      <div className="command-date"><span className="live-dot"/> {now.toLocaleDateString('en-US', {weekday:'long', month:'short', day:'numeric'})}</div>
     </div>
     <div className="command-grid">
       <section className="command-panel objectives-panel">
@@ -79,18 +115,24 @@ export function CommandDashboard({ model, go, open, personal }) {
       </section>
       <section className="command-panel radar-panel">
         <div className="panel-label"><span>02 / DISCIPLINE</span><Activity size={17}/></div>
-        <CommandRadar complete={complete} total={model.habits.length} theme={personal?.theme}/>
+        <CommandRadar complete={daily.completed} total={daily.total} theme={personal?.theme}/>
+        <p className="discipline-percent">{daily.percent == null ? 'No habits scheduled today' : daily.percent + '% of today’s scheduled habits complete'}</p>
         <button className="panel-link" onClick={() => go('Habits')}>Open habit ledger <ArrowUpRight size={14}/></button>
       </section>
       <section className="command-panel priorities-panel">
         <div className="panel-label"><span>03 / TODAY</span><Flame size={17}/></div>
         <h2>Daily priorities</h2>
-        <div className="priority-list">{pending.map(h => <button key={h.id} className={'priority-row ' + (checked.includes(h.id) ? 'done' : '')}
-          aria-pressed={checked.includes(h.id)} onClick={() => open('toggle', h.id)}>
-          <span className="priority-check">{checked.includes(h.id) && <Check size={13}/>}</span><span>{h.label}</span></button>)}</div>
+        <div className="priority-list">{daily.habits.length ? daily.habits.map(habit => <DailyHabit key={habit.id} habit={habit} model={model} today={today} updateModel={updateModel}/>) :
+          <p className="empty-state">No active habits are scheduled for today.</p>}</div>
         <div className="panel-link static"><Flame size={14}/> {streak(model.history)} day activity streak</div>
       </section>
     </div>
+    <section className="mobile-command-quick-actions" aria-label="Quick access">
+      <button onClick={() => go('Trading zone')}><Activity size={17}/> Trading</button>
+      <button onClick={() => go('Trading zone', 'academy')}><BookOpen size={17}/> Academy</button>
+      <button onClick={() => go('Personal journal')}><NotebookPen size={17}/> Journal</button>
+      <button onClick={() => go('Goal pillars')}><Target size={17}/> Goals</button>
+    </section>
     <section className="telemetry-section">
       <div className="command-section-title"><div className="system-kicker"><span/> FINANCIAL TELEMETRY</div><span>Recorded values · USD</span></div>
       <div className="telemetry-grid">{metrics.map(({label, goal, Icon}) => <button className="telemetry-cell" key={label}

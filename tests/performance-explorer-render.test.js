@@ -6,10 +6,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import react from '@vitejs/plugin-react';
 import { createServer } from 'vite';
 
-let vite,Behavior,performanceViewNames,renderPerformanceSection;
+let vite,Behavior,performanceViewNames,renderPerformanceSection,DisciplineEmblem,CommandDashboard;
 before(async()=>{
   vite=await createServer({root:process.cwd(),configFile:false,plugins:[react()],server:{middlewareMode:true,hmr:false},appType:'custom',logLevel:'error'});
   ({Behavior,performanceViewNames,renderPerformanceSection}=await vite.ssrLoadModule('/src/PerformanceExplorer.jsx'));
+  ({DisciplineEmblem,CommandDashboard}=await vite.ssrLoadModule('/src/CommandDashboard.jsx'));
 });
 after(async()=>{await vite?.close();});
 
@@ -47,4 +48,18 @@ test('Behaviour renders incomplete and complete journal records without invalid 
   const complete=renderToStaticMarkup(React.createElement(Behavior,{...baseProps,trades:completeTrades}));
   assert.match(complete,/trade-a|Morning setup/);
   assert.match(complete,/Second setup|trade-b/);
+});
+
+
+test('mobile command center renders the matching Wolf and Phoenix emblems with actual scheduled habits',()=>{
+  const wolf=renderToStaticMarkup(React.createElement(DisciplineEmblem,{theme:'chosen'}));
+  const phoenix=renderToStaticMarkup(React.createElement(DisciplineEmblem,{theme:'phoenix'}));
+  assert.match(wolf,/Chosen One wolf emblem/);
+  assert.match(phoenix,/Phoenix discipline emblem/);
+  const model={goals:{},trades:[],history:{},habitValues:{},habits:[{id:'read',label:'Read',trackingType:'duration',target:20,unit:'minutes',frequency:'daily'}]};
+  const html=renderToStaticMarkup(React.createElement(CommandDashboard,{model,go:()=>{},open:()=>{},personal:{theme:'chosen',timeFormat:'12h'}}));
+  assert.match(html,/Welcome back, Master\./);
+  assert.match(html,/Read progress/);
+  assert.match(html,/type=\"number\"/);
+  assert.match(html,/0% of today/);
 });
