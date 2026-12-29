@@ -547,7 +547,11 @@
   .academy-lesson,.academy-tool-panel { padding:10px; }.academy-lesson-head { align-items:start; flex-direction:column; }
   .academy-strategy-grid { grid-template-columns:1fr; }.academy-editor-actions { justify-content:stretch; }.academy-editor-actions > button { flex:1; }
   .habit-summary-grid { grid-template-columns:1fr 1fr 1fr; gap:5px; }.habit-summary-grid article { padding:9px 7px; }.habit-summary-grid article > strong { font-size:20px; }.habit-summary-grid article > small { font-size:8px; }
-  .habit-manager-toolbar { align-items:stretch; }.habit-manager-tabs { order:3; width:100%; }.habit-manager-tabs button { flex:1; min-width:0; }.habit-manager-toolbar > .gold-button { margin-left:0; }.habit-manager-card { padding:9px; }.habit-manager-streak { min-width:46px; }
+  .habit-manager-toolbar { align-items:stretch; }.habit-manager-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); order:3; box-sizing:border-box; width:100%; min-width:0; flex:1 1 100%; gap:4px; }
+  .imperium .habit-manager-tabs button { display:flex; width:100%; min-width:0; min-height:44px; gap:clamp(2px,.8vw,4px); padding:6px clamp(3px,1.4vw,7px); font-size:clamp(8px,2.55vw,10px); line-height:1.1; white-space:nowrap; }
+  .habit-manager-tabs .habit-tab-label { min-width:0; white-space:nowrap; }
+  .habit-manager-tabs small { min-width:18px; padding:2px clamp(3px,.9vw,5px); font-size:clamp(7px,2.05vw,8px); }
+  .habit-manager-toolbar > .gold-button { margin-left:0; }.habit-manager-card { padding:9px; }.habit-manager-streak { min-width:46px; }
   .habit-form-grid { grid-template-columns:1fr; }.habit-log-row { align-items:stretch; flex-direction:column; }.habit-log-row > button { width:100%; }.habit-log-row input { width:min(55vw,170px); }
   .habit-undo { align-items:stretch; flex-direction:column; }.habit-undo button { justify-content:center; }
 }

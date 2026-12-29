@@ -3,6 +3,10 @@ import { Archive, ArchiveRestore, CalendarDays, Check, ChevronLeft, ChevronRight
 import { dayKey } from './data';
 import { deleteHabit, habitPeriodSummary, habitQualifies, habitStreak, habitValue, normalizeHabit, reorderHabit, restoreDeletedHabit, saveHabit, setHabitCompletion, setHabitStatus } from './habitModel';
 
+export const formatHabitCount = count => count >= 1000
+  ? new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(count)
+  : String(count);
+
 const categories = ['Discipline','Fitness','Trading','Medical studies','Reading','Meditation','Nutrition','Sleep','Personal development'];
 const weekDays = [['Sun',0],['Mon',1],['Tue',2],['Wed',3],['Thu',4],['Fri',5],['Sat',6]];
 const makeId = () => `habit-${globalThis.crypto?.randomUUID?.() || Date.now().toString(36)}`;
@@ -62,6 +66,7 @@ export default function HabitManager({ model, updateModel }) {
   const active = useMemo(() => (model.habits || []).map(normalizeHabit).filter(habit => habit.status === 'active').sort((a, b) => a.order - b.order), [model.habits]);
   const paused = (model.habits || []).map(normalizeHabit).filter(habit => habit.status === 'paused');
   const archived = (model.habits || []).map(normalizeHabit).filter(habit => habit.status === 'archived');
+  const statusTabs = [['Active', active.length], ['Paused', paused.length], ['Archived', archived.length]];
   const daily = habitPeriodSummary(model, date, 'day'), weekly = habitPeriodSummary(model, date, 'week'), monthly = habitPeriodSummary(model, date, 'month');
   const list = view === 'Paused' ? paused : view === 'Archived' ? archived : active;
   const selectedHistoryHabit = (model.habits || []).find(habit => habit.id === historyHabit) || active[0];
@@ -78,7 +83,7 @@ export default function HabitManager({ model, updateModel }) {
   return <div className="habit-manager">
     <div className="page-heading"><div className="eyebrow">DAILY PRACTICE</div><h1>Habit ledger</h1><p>Shape the routines you choose. Tracking history stays attached to each habit when you pause or archive it.</p></div>
     <div className="habit-summary-grid">{[['TODAY', daily], ['THIS WEEK', weekly], ['THIS MONTH', monthly]].map(([label, item]) => <article className="panel" key={label}><span className="eyebrow">{label}</span><strong>{item.percent == null ? '—' : `${item.percent}%`}</strong><small>{item.completed} / {item.scheduled} scheduled completions</small></article>)}</div>
-    <div className="habit-manager-toolbar"><label>Selected date<input type="date" value={date} max={dayKey()} onChange={event => setDate(event.target.value || dayKey())}/></label><div className="habit-manager-tabs">{['Active','Paused','Archived'].map(item => <button type="button" key={item} className={view === item ? 'active-filter' : ''} onClick={() => setView(item)}>{item} <small>{item === 'Active' ? active.length : item === 'Paused' ? paused.length : archived.length}</small></button>)}</div><button type="button" className="gold-button" onClick={() => setEditing('new')}><Plus size={15}/> Add habit</button></div>
+    <div className="habit-manager-toolbar"><label>Selected date<input type="date" value={date} max={dayKey()} onChange={event => setDate(event.target.value || dayKey())}/></label><div className="habit-manager-tabs" role="group" aria-label="Habit status filters">{statusTabs.map(([item, count]) => <button type="button" key={item} aria-label={`${item}, ${count} habits`} aria-pressed={view === item} className={view === item ? 'active-filter' : ''} onClick={() => setView(item)}><span className="habit-tab-label">{item}</span><small title={`${count} ${item.toLowerCase()} habits`}>{formatHabitCount(count)}</small></button>)}</div><button type="button" className="gold-button" onClick={() => setEditing('new')}><Plus size={15}/> Add habit</button></div>
     {undoRecord && <div className="habit-undo panel" role="status"><span>“{undoRecord.habit.label}” was deleted.</span><button className="outline-button" onClick={() => { updateModel(current => restoreDeletedHabit(current, undoRecord)); setUndoRecord(null); }}><Undo2 size={14}/> Undo deletion</button></div>}
     {editing && <HabitEditor habit={editing === 'new' ? null : editing} onCancel={() => setEditing(null)} onSave={habit => { updateModel(current => saveHabit(current, habit, editing === 'new' ? null : editing.id)); setEditing(null); }}/>}
     <div className="habit-manager-layout"><section className="habit-list-section"><div className="academy-section-title"><div><span className="eyebrow">{view.toUpperCase()} · {date}</span><h2>{view === 'Active' ? `${daily.completed} of ${daily.scheduled} daily habits complete` : `${list.length} ${view.toLowerCase()} habits`}</h2></div></div>
