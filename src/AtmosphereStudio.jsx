@@ -203,7 +203,7 @@ export function AtmosphereStudio({ config, update, player, initialTab = 'Profile
       <label>Greeting<select value={config.voice.greeting} onChange={e => voice({ greeting: e.target.value })}>
         {Object.entries(greetings).map(([id,line]) => <option key={id} value={id}>{line}</option>)}
         <option value="time">By time of day</option></select></label>
-      {config.voice.greeting === 'time' && ['morning','afternoon','evening'].map(period => <label key={period}>{period}
+      {config.voice.greeting === 'time' && ['morning','afternoon','evening','night'].map(period => <label key={period}>{period}
         <select value={config.voice.timeGreetings[period]} onChange={e => voice({ timeGreetings: { ...config.voice.timeGreetings, [period]: e.target.value } })}>
           {Object.entries(greetings).map(([id,line]) => <option key={id} value={id}>{line}</option>)}</select></label>)}
       <Toggle label="Cinematic entrance" checked={config.voice.intro} onChange={intro => voice({ intro })}/>

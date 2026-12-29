@@ -3,6 +3,7 @@ import { AuthGate } from './AuthGate.jsx';
 import { createRoot } from 'react-dom/client';
 import { Menu, Settings, ChevronRight, X, Search, SlidersHorizontal } from 'lucide-react';
 import { initialGoals, initialHabits, quotes, dayKey } from './data';
+import { createDefaultPersonalCode } from './philosophyModel.js';
 import { setHabitCompletion } from './habitModel';
 import { legacyData, readWorkspace, writeWorkspace, restoreWorkspace, getStorageUser } from './storage';
 import { Laurel } from './ImperialArt';
@@ -43,7 +44,7 @@ const ResearchLab = lazy(() => import('./ResearchLab').then(module => ({ default
 function initialWorkspace() {
   const old = legacyData();
   return {
-    version: 1, name: old.name, goals: structuredClone(initialGoals),
+    version: 1, name: old.name, goals: structuredClone(initialGoals), personalCode: createDefaultPersonalCode(),
     habits: initialHabits, history: {}, trades: [], reviews: {}, milestones: [],
     reading: {}, archetypeImages: {}, teslaNotes: [], audio: defaultAudio(), appearance: { reducedEffects: false },
     journal: old.journal.map((item, i) => ({ ...item, id: 'legacy-journal-' + i })),
@@ -267,7 +268,7 @@ function App({ onSignOut }) {
         {page === 'Reviews' && <ReviewsView {...content}/>}
         {page === 'Vision board' && <BoardView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open}/>}/>}
         {page === 'Achievements' && <AchievementsView {...content}/>}
-        {page === 'Philosophy' && <PhilosophyView/>}
+        {page === 'Philosophy' && <PhilosophyView {...content}/ >}
         {page === 'The Library' && <LibraryView {...content} updateBook={(id, value) => setModel(m => ({ ...m, reading: { ...m.reading, [id]: value } }))}/>}
         {page === 'The Archetypes' && <ArchetypesView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open}/>}/>}
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}

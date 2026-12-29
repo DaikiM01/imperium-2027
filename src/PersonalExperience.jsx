@@ -4,6 +4,7 @@ import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personal
 import { dayKey } from './data';
 import { readPicture } from './storage';
 import { newId } from './Editor';
+import { displayGreeting } from './timeGreeting.js';
 import { Laurel } from './ImperialArt';
 
 export function PhoenixMark({size = 48}) {
@@ -68,8 +69,7 @@ export function AmbientBackground({prefs, page, reduced}) {
 export function PersonalHome({prefs, go, model}) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
-  const hour = now.getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const greeting = displayGreeting(now, prefs.name || model.name || 'Monarch');
   const quotes = personalQuotes(prefs).selected;
   const today = dayKey(now);
   const done = model.history[today] || [];
@@ -80,7 +80,7 @@ export function PersonalHome({prefs, go, model}) {
       <div className="system-kicker"><span/> {themes[prefs.theme].name.toUpperCase()} / PERSONAL SYSTEM</div>
       <div className="home-clock"><strong>{formatLocalTime(now, prefs.timeFormat)}</strong>
         <span>{now.toLocaleDateString(undefined, {weekday:'long', month:'long', day:'numeric', year:'numeric'})}</span></div>
-      <h1>{greeting}{prefs.name || model.name ? ', ' + (prefs.name || model.name) : ', Master'}.</h1>
+      <h1 aria-live="polite">{greeting}</h1>
       <p>{themes[prefs.theme].subtitle}</p>
       <div className="home-quotes">{quotes.map(q => <blockquote key={q.id}>“{q.text}”<small>{q.credit}</small></blockquote>)}</div>
       <div className="home-actions"><button className="gold-button" onClick={() => go('Overview')}>Enter dashboard <ArrowRight size={17}/></button>
