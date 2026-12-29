@@ -78,6 +78,23 @@ export function setHabitCompletion(model = {}, habitId, date, value) {
   return { ...model, history, habitValues };
 }
 
+export function toggleHabitCompletion(model = {}, habitId, date) {
+  const habit = (model.habits || []).find(item => item.id === habitId);
+  if (!habit || normalizeHabit(habit).trackingType !== 'boolean') return model;
+  return setHabitCompletion(model, habitId, date, !habitQualifies(model.history, model.habitValues, date, habit));
+}
+
+export function adjustHabitValue(model = {}, habitId, date, delta, minimum = 1) {
+  const habit = (model.habits || []).find(item => item.id === habitId);
+  if (!habit || normalizeHabit(habit).trackingType === 'boolean') return model;
+  const current = Number(habitValue(model.history, model.habitValues, date, habit)) || 0;
+  const amount = Number(delta);
+  if (!Number.isFinite(amount)) return model;
+  const step = Number.isFinite(Number(minimum)) && Number(minimum) > 0 ? Number(minimum) : 1;
+  const rounded = Math.round((current + amount * step) * 1000) / 1000;
+  return setHabitCompletion(model, habitId, date, Math.max(0, rounded));
+}
+
 export function saveHabit(model = {}, draft = {}, id = null) {
   const habits = model.habits || [];
   const order = id ? habits.find(item => item.id === id)?.order : habits.length;

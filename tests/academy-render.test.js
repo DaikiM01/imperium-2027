@@ -129,6 +129,19 @@ test('Habit manager renders without existing habits and does not invent completi
   assert.doesNotMatch(html, /100%/);
 });
 
+test('habit cards expose a large binary completion target and keep numeric progress separate', () => {
+  const html = renderToStaticMarkup(React.createElement(HabitManager, { model: { habits: [
+    { id: 'walk', label: 'Walk', trackingType: 'boolean', status: 'active' },
+    { id: 'read', label: 'Read pages', trackingType: 'number', target: 20, unit: 'pages', status: 'active' },
+  ], history: {}, habitValues: {} }, updateModel: () => {} }));
+  assert.match(html, /habit-manager-completion/);
+  assert.match(html, /aria-pressed="false"/);
+  assert.match(html, /Decrease Read pages progress/);
+  assert.match(html, /Increase Read pages progress/);
+  assert.match(html, /Reset/);
+  assert.doesNotMatch(html, /NaN|Infinity/);
+});
+
 test('habit status counts stay compact and readable at large account sizes', () => {
   assert.equal(formatHabitCount(0), '0');
   assert.equal(formatHabitCount(999), '999');
