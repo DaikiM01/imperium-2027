@@ -334,3 +334,17 @@
   .philosophy-card-actions { gap: 0; }
   .philosophy-card-actions .small-icon { width: 28px; height: 32px; padding: 0; }
 }
+
+.firm-rename-trigger { min-width:40px; }
+.firm-rename-form { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:end; gap:7px; margin:0 8px 8px; padding:9px; border:1px solid #514127; border-radius:7px; background:#0b0a08; }
+.firm-rename-form label { display:grid; gap:5px; color:#bdad8a; font-size:10px; }
+.firm-rename-form input { min-width:0; width:100%; }
+.firm-rename-form button { min-height:42px; }
+.firm-rename-form p { grid-column:1/-1; margin:0; color:#d69a91; font-size:10px; }
+@media (max-width:480px) {
+  .payout-firm-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .payout-firm-actions .firm-rename-trigger { padding:6px 4px; }
+  .firm-rename-trigger span { display:none; }
+  .firm-rename-form { grid-template-columns:1fr 1fr; }
+  .firm-rename-form label { grid-column:1/-1; }
+}

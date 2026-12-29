@@ -72,6 +72,7 @@ test('Payout Ledger and Prop Firms share a single total including preserved lega
   const ledgerHtml=renderToStaticMarkup(React.createElement(PayoutLedger,{value:planner,legacyEvents:settings.propEvents,update:()=>{}}));
   const propHtml=renderToStaticMarkup(renderPerformanceSection('Prop Firms',{...baseProps,planner,settings}));
   assert.match(ledgerHtml,/Lucid/);
+  assert.match(ledgerHtml,/Edit Lucid name/);
   assert.match(ledgerHtml,/4,500/);
   assert.match(ledgerHtml,/All transaction history/);
   assert.match(ledgerHtml,/Payout/);

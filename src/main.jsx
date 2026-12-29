@@ -16,7 +16,7 @@ import { books, readingState, normalizeReading } from './library';
 import { DashboardQuote, ArchetypesView, LibraryView, TeslaView } from './Extras';
 import { readResearch } from './researchStore';
 import { WorkspaceBackup } from './WorkspaceBackup.jsx';
-import { defaultAudio, normalizeAudio, playlistForSection } from './audioModel';
+import { defaultAudio, localCalendarDay, normalizeAudio, playlistForSection, selectStewardRecording } from './audioModel';
 import { useAtmosphere } from './useAtmosphere';
 import { AtmosphereStudio, AudioDock, StewardEntry } from './AtmosphereStudio';
 import { NavigationGroups, CommandRail, CommandBar, useCommandShortcut } from './Navigation';
@@ -69,7 +69,7 @@ function TradingZone({ model, open, go, initialTab, research, setResearch, resea
       <button className={tab === 'planner' ? 'active-filter' : ''} onClick={() => { setTab('planner'); onSection('Trading zone'); }}>Planner & accounts</button>
     </div>
     {tab === 'performance' ? <PerformanceExplorer trades={model.trades} settings={model.tradingPerformance} update={fn => updateTrading('tradingPerformance',fn)} updatePlanner={fn => updateTrading('tradingPlanner',fn)} go={go} open={open} planner={model.tradingPlanner} research={research} academyStrategies={academy.strategies || []} onImportTrades={onImportTrades}/> :
-      tab === 'planner' ? <TradingPlanner value={model.tradingPlanner} update={fn => updateTrading('tradingPlanner',fn)} legacyEvents={model.tradingPerformance?.propEvents}/> :
+      tab === 'planner' ? <TradingPlanner value={model.tradingPlanner} update={fn => updateTrading('tradingPlanner',fn)} legacyEvents={model.tradingPerformance?.propEvents} updateLegacyEvents={fn => updateTrading('tradingPerformance', current => ({ ...current, propEvents: fn(current.propEvents || []) }))}/> :
       tab === 'journal' ? <TradingJournal model={model} open={open} onImportTrades={onImportTrades} research={research} academy={academy} onOpenAcademyChapter={onOpenAcademyChapter}/> :
       researchStatus === 'ready' ? <AcademyErrorBoundary label="The research workspace" fallback={() => <section className="academy-render-error panel" role="alert"><span className="eyebrow">RESEARCH WORKSPACE</span><strong>The research workspace could not be opened.</strong><p>Your saved Academy content and research have not been changed.</p><button type="button" className="outline-button" onClick={() => { setTab('journal'); onSection('Trading journal'); }}>Return to the trading journal</button></section>}><Suspense fallback={<p className="empty-state">Opening research ledger…</p>}>
         <ResearchLab records={research} setRecords={setResearch} trades={model.trades} go={go} open={open} initialTab={initialTab === 'academy' ? 'Academy' : 'Foundation'} initialChapterId={academyChapterJump}/>
@@ -123,7 +123,8 @@ function App({ onSignOut }) {
       const voice = normalizeAudio(saved?.audio).voice;
       let greeted = false;
       try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
-      const hasVoice = voice.recordings[voice.profile] || voice.deviceVoices[voice.profile];
+      const hasBankVoice = ['masculine', 'feminine'].some(profile => (voice.bank?.[profile] || []).some(item => item.enabled !== false && (item.audioId || item.cloudPath)));
+      const hasVoice = Object.values(voice.recordings).some(Boolean) || Object.values(voice.deviceVoices).some(Boolean) || hasBankVoice;
       if (voice.intro || voice.enabled && hasVoice && voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted)) setEntryOpen(true);
       setReady(true);
     }).catch(() => { if (active) setStorageError('Local storage could not be opened. Changes will not be saved.'); });
@@ -144,13 +145,6 @@ function App({ onSignOut }) {
   }, [model, ready]);
 
   function go(next, pillar = '') {
-    const voice = model.audio.voice;
-    let greeted = false;
-    try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
-    if (next === 'Home' && page !== 'Home' && voice.trigger === 'home' && voice.frequency !== 'manual' &&
-        (voice.frequency === 'visit' || !greeted) && player.speak()) {
-      try { sessionStorage.setItem(greetingSessionKey, 'yes'); } catch {}
-    }
     if (next === 'Trading zone') setZoneSection(pillar === 'lab' ? 'Infinite Sequence' : pillar === 'academy' ? 'Academy' : 'Trading journal');
     setPage(next); setSelected(pillar); setMore(false); window.scrollTo({ top: 0 });
   }
@@ -231,16 +225,29 @@ function App({ onSignOut }) {
     setResearch(records);
     setResearchStatus('ready');
   }
-  function finishEntry(activate, music = false) {
+  function finishEntry(activate, music = false, selection = {}) {
     if (activate) {
-      const voice = model.audio.voice;
+      const profile = selection.profile === 'feminine' ? 'feminine' : selection.profile === 'masculine' ? 'masculine' : model.audio.voice.profile;
+      const voice = { ...model.audio.voice, profile };
       let greeted = false;
       try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
-      if (voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted) && player.speak()) {
-        try { sessionStorage.setItem(greetingSessionKey, 'yes'); } catch {}
-      }
+      if (!selection.silent && !voice.silent && voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted)) {
+        const selected = selectStewardRecording(voice, profile, localCalendarDay());
+        if (selection.remember || selected.recording) updateAudio(current => ({ ...current, voice: {
+          ...current.voice,
+          ...(selection.remember ? { profile } : {}),
+          ...(selected.recording ? { rotationState: selected.rotationState } : {}),
+        } }));
+        const hasBankEntries = (voice.bank?.[profile] || []).length > 0;
+        const fixedWithoutFavorite = voice.rotationMode === 'fixed' && hasBankEntries && !selected.recording;
+        if (fixedWithoutFavorite) player.setNotice('Fixed mode needs an enabled favorite recording in the selected collection.');
+        const played = fixedWithoutFavorite ? false : selected.recording
+          ? player.speak('welcome', { profile, recordingId: selected.recording.id })
+          : player.speak('welcome', { profile });
+        if (played) { try { sessionStorage.setItem(greetingSessionKey, 'yes'); } catch {} }
+      } else if (selection.remember) updateAudio(current => ({ ...current, voice: { ...current.voice, profile } }));
       const list = playlistForSection(model.audio, 'Overview');
-      if (music && list) player.play(list.id, null, true);
+      if (music && !selection.silent && list) player.play(list.id, null, true);
     }
     try { sessionStorage.setItem('imperium-entered', 'yes'); } catch {}
     if (!activate || reduced || !model.audio.voice.intro) { setEntryOpen(false); return; }
@@ -319,8 +326,8 @@ function App({ onSignOut }) {
       <button className="nav-item" onClick={() => go('Personalization')}>Personalization</button>
       <NavigationGroups items={navGroups} page={page} go={go} mobile/></div>}
     {commandOpen && <CommandBar items={navGroups} go={go} onClose={() => setCommandOpen(false)}/>}
-    {entryOpen && <StewardEntry config={model.audio} reduced={reduced} entering={entering}
-      onEnter={music => finishEntry(true, music)} onSkip={() => finishEntry(false)}/>}
+    {entryOpen && <StewardEntry config={model.audio} theme={personal.theme} emblem={<PersonalEmblem theme={personal.theme} size={64}/>} reduced={reduced} entering={entering} voicePlaying={player.voicePlaying} onStopVoice={player.stopVoice}
+      onEnter={(music, selection) => finishEntry(true, music, selection)} onSkip={() => finishEntry(false)}/>}
     {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} onClose={() => setEditor(null)} onSave={save}
       onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
       {pictureProps => <>

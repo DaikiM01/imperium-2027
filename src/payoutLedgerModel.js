@@ -186,6 +186,21 @@ export function deleteLedgerRecord(ledger, kind, id) {
   return { ...ledger, [kind]: (Array.isArray(ledger[kind]) ? ledger[kind] : []).filter(item => item.id !== id) };
 }
 
+/** Rename only the firm's display name and copied labels. IDs, account links,
+ * transaction amounts, dates and statuses remain unchanged. A name collision
+ * returns the original ledger so callers cannot merge two firms by accident. */
+export function renamePayoutFirm(ledger = {}, firmId, nextName) {
+  const name = String(nextName || '').trim();
+  const firms = Array.isArray(ledger.firms) ? ledger.firms : [];
+  const current = firms.find(firm => firm.id === firmId);
+  if (!current || !name) return ledger;
+  const key = nameKey(name);
+  if (firms.some(firm => firm.id !== firmId && nameKey(firm.name) === key)) return ledger;
+  if (current.name === name) return ledger;
+  const relabel = items => (Array.isArray(items) ? items : []).map(item => item.firmId === firmId ? { ...item, firmName: name } : item);
+  return { ...ledger, firms: firms.map(firm => firm.id === firmId ? { ...firm, name } : firm), payouts: relabel(ledger.payouts), expenses: relabel(ledger.expenses) };
+}
+
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
 const monthKey = value => validDate(value) ? value.slice(0, 7) : '';
 
@@ -224,7 +239,7 @@ export function getPayoutLedgerAnalytics(ledger = {}, now = new Date()) {
     const byFirmMap = new Map();
     for (const item of [...received.map(entry => ({ ...entry, ledgerKind: 'payout' })), ...currencyExpenses.map(entry => ({ ...entry, ledgerKind: 'expense' }))]) {
       const key = item.firmId || `unassigned:${nameKey(item.firmName) || 'firm'}`;
-      const name = item.firmName || ledger.firms?.find(firm => firm.id === item.firmId)?.name || 'Unassigned / legacy';
+      const name = ledger.firms?.find(firm => firm.id === item.firmId)?.name || item.firmName || 'Unassigned / legacy';
       const group = byFirmMap.get(key) || { id: key, name, received: 0, expenses: 0, net: 0, payouts: 0, accounts: new Map() };
       if (item.ledgerKind === 'payout') { group.received += item.amount; group.payouts += 1; }
       else group.expenses += item.amount;

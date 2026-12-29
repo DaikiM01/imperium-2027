@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addEventTransactions, deleteLedgerRecord, formatLedgerAmount, getPayoutLedgerAnalytics,
-  normalizePayoutLedger, persistPayoutLedger, upsertLedgerRecord,
+  normalizePayoutLedger, persistPayoutLedger, renamePayoutFirm, upsertLedgerRecord,
 } from '../src/payoutLedgerModel.js';
 
 test('legacy Planner and Prop Firm payout and fee records migrate once without fabricated entries', () => {
@@ -74,4 +74,27 @@ test('currency display never combines unlike currency codes', () => {
   assert.match(formatLedgerAmount(1250, 'USD'), /\$|USD/);
   assert.match(formatLedgerAmount(1250, 'EUR'), /€|EUR/);
   assert.match(formatLedgerAmount(12, 'bad'), /BAD/);
+});
+
+
+test('renaming a firm preserves identifiers and every financial value while analytics use the new name', () => {
+  const ledger = normalizePayoutLedger({ payoutLedger: { importedLegacy: true, firms: [
+    { id: 'firm-lucid-stable', name: 'Lucid', currency: 'USD' }, { id: 'firm-apex-stable', name: 'Apex' },
+  ], accounts: [{ id: 'funded-lucid', firmId: 'firm-lucid-stable', label: 'Funded A', kind: 'funded' }], payouts: [
+    { id: 'payout-1', firmId: 'firm-lucid-stable', firmName: 'Lucid', accountId: 'funded-lucid', accountLabel: 'Funded A', amount: 3000, currency: 'USD', date: '2027-01-02', status: 'received' },
+  ], expenses: [{ id: 'expense-1', firmId: 'firm-lucid-stable', firmName: 'Lucid', accountId: 'funded-lucid', amount: 200, currency: 'USD', date: '2027-01-03', category: 'Activation fee' }] } });
+  const before = getPayoutLedgerAnalytics(ledger);
+  const renamed = renamePayoutFirm(ledger, 'firm-lucid-stable', 'Lucid Trading');
+  const after = getPayoutLedgerAnalytics(renamed);
+  assert.equal(renamed.firms[0].id, 'firm-lucid-stable');
+  assert.equal(renamed.accounts[0].firmId, 'firm-lucid-stable');
+  assert.deepEqual(renamed.payouts.map(({ id, amount, currency, date, status, firmId, firmName }) => ({ id, amount, currency, date, status, firmId, firmName })), [
+    { id: 'payout-1', amount: 3000, currency: 'USD', date: '2027-01-02', status: 'received', firmId: 'firm-lucid-stable', firmName: 'Lucid Trading' },
+  ]);
+  assert.equal(renamed.expenses[0].amount, ledger.expenses[0].amount);
+  assert.equal(renamed.expenses[0].date, ledger.expenses[0].date);
+  assert.equal(after.currencies[0].totalReceived, before.currencies[0].totalReceived);
+  assert.equal(after.currencies[0].totalExpenses, before.currencies[0].totalExpenses);
+  assert.equal(after.currencies[0].byFirm.find(firm => firm.id === 'firm-lucid-stable').name, 'Lucid Trading');
+  assert.equal(renamePayoutFirm(ledger, 'firm-lucid-stable', 'Apex'), ledger);
 });

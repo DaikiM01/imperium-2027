@@ -14,14 +14,16 @@ let currentComplete = () => {};
 export function prepareSteward(ids, cloudPaths = {}) {
   let active = true;
   const owned = [];
-  for (const id of new Set(ids.filter(Boolean))) {
+  const localIds = Array.isArray(ids) ? ids : Object.values(ids || {}).flat();
+  const paths = Array.isArray(cloudPaths) ? cloudPaths : Object.values(cloudPaths || {}).flat();
+  for (const id of new Set(localIds.filter(Boolean))) {
     getAudioFile(id).then(file => {
       if (!active || !file?.blob) return;
       const url = URL.createObjectURL(file.blob);
       recordingUrls.set(id, url); owned.push([recordingUrls, id, url]);
     }).catch(() => {});
   }
-  for (const path of new Set(Object.values(cloudPaths).filter(Boolean))) {
+  for (const path of new Set(paths.filter(Boolean))) {
     signedPrivateAudioUrl(path).then(url => {
       if (!active) return;
       cloudRecordingUrls.set(path, url); owned.push([cloudRecordingUrls, path, url]);
@@ -43,7 +45,7 @@ export function stopSteward() {
 export function hasStewardRecording(profile, context = 'welcome') {
   return Boolean(stewardProfiles[profile]?.recordings[context]);
 }
-export function playSteward(config, context, volume, onError, lifecycle = {}) {
+export function playSteward(config, context, volume, onError, lifecycle = {}, selection = {}) {
   stopSteward();
   lifecycle.onStart?.();
   let finished = false;
@@ -51,8 +53,9 @@ export function playSteward(config, context, volume, onError, lifecycle = {}) {
   currentComplete = finish;
   const line = greetingFor(config, context);
   const lineKey = Object.entries(greetings).find(([, text]) => text === line)?.[0] || 'welcome';
-  const id = lineKey === 'welcome' ? config.recordings?.[config.profile] : '';
-  const cloudPath = lineKey === 'welcome' ? config.cloudRecordings?.[config.profile] : '';
+  const selected = selection.recordingId && (config.bank?.[config.profile] || []).find(item => item.id === selection.recordingId || item.audioId === selection.recordingId);
+  const id = selected?.audioId || (lineKey === 'welcome' ? config.recordings?.[config.profile] : '');
+  const cloudPath = selected?.cloudPath || (lineKey === 'welcome' ? config.cloudRecordings?.[config.profile] : '');
   const source = (id && recordingUrls.get(id)) || (cloudPath && cloudRecordingUrls.get(cloudPath)) || stewardProfiles[config.profile]?.recordings[lineKey];
   if (source) {
     recording = new Audio(source);

@@ -11,19 +11,20 @@ export function useAtmosphere(config, section, ready) {
   const engines = useRef(null);
   if (!engines.current) engines.current = [new Audio(), new Audio(), new Audio()];
   const active = useRef(0), urls = useRef(new Map()), generation = useRef(0);
-  const frame = useRef(0), opted = useRef(false), playingRef = useRef(false);
+  const frame = useRef(0), opted = useRef(false), playingRef = useRef(false), voiceDucking = useRef(false);
   const played = useRef([]);
   const stateRef = useRef({ track: '', playlist: '' });
   const [playback, setPlayback] = useState({ track: '', playlist: '', playing: false, blocked: false, progress: 0 });
   const [notice, setNotice] = useState('');
-  const masculineRecording = config.voice.recordings?.masculine;
-  const feminineRecording = config.voice.recordings?.feminine;
-  const masculineCloudRecording = config.voice.cloudRecordings?.masculine;
-  const feminineCloudRecording = config.voice.cloudRecordings?.feminine;
+  const [voicePlaying, setVoicePlaying] = useState(false);
+  const voiceBank = config.voice.bank || {};
+  const voiceLocalIds = ['masculine', 'feminine'].flatMap(profile => [config.voice.recordings?.[profile], ...(voiceBank[profile] || []).map(item => item.audioId)].filter(Boolean));
+  const voiceCloudPaths = ['masculine', 'feminine'].flatMap(profile => [config.voice.cloudRecordings?.[profile], ...(voiceBank[profile] || []).map(item => item.cloudPath)].filter(Boolean));
+  const voiceAssetsKey = JSON.stringify([voiceLocalIds, voiceCloudPaths]);
   useEffect(() => {
     if (!ready) return;
-    return prepareSteward([masculineRecording, feminineRecording], { masculine: masculineCloudRecording, feminine: feminineCloudRecording });
-  }, [ready, masculineRecording, feminineRecording, masculineCloudRecording, feminineCloudRecording]);
+    return prepareSteward(voiceLocalIds, voiceCloudPaths);
+  }, [ready, voiceAssetsKey]);
   const update = useCallback(patch => {
     stateRef.current = { ...stateRef.current, ...patch };
     setPlayback(p => ({ ...p, ...patch }));
@@ -32,7 +33,8 @@ export function useAtmosphere(config, section, ready) {
     const c = latest.current.config;
     const track = c.tracks.find(t => t.id === id);
     const channelVolume = channel === 'effects' ? c.effectsVolume : c.musicVolume;
-    return c.muted || c.silent ? 0 : Math.max(0, Math.min(1, c.volume / 100 * channelVolume / 100 * (track?.volume ?? 100) / 100));
+    const duck = channel === 'music' && voiceDucking.current ? .25 : 1;
+    return c.muted || c.silent ? 0 : Math.max(0, Math.min(1, c.volume / 100 * channelVolume / 100 * (track?.volume ?? 100) / 100 * duck));
   }, []);
   const cancelFade = useCallback(() => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
   const urlFor = useCallback(async id => {
@@ -143,26 +145,28 @@ export function useAtmosphere(config, section, ready) {
       a.pause(); a.src = url; a.volume = volumeFor(id, 'effects'); await a.play();
     } catch { /* Effects may be blocked by the browser. */ }
   }, [urlFor, volumeFor]);
-  const speak = useCallback((context = 'welcome') => {
+  const speak = useCallback((context = 'welcome', options = {}) => {
     const c = latest.current.config;
-    if (!c.voice.enabled || c.muted || c.silent) return false;
+    if (!c.voice.enabled || c.voice.silent || c.muted || c.silent) return false;
     if (context === 'milestone' && !c.voice.milestones || context === 'weekly' && !c.voice.weekly) return false;
     setNotice('');
     const engine = engines.current[active.current];
     const trackId = stateRef.current.track;
-    const duck = () => { if (playingRef.current) engine.volume = volumeFor(trackId) * .25; };
-    const restore = () => { if (playingRef.current && stateRef.current.track === trackId) engine.volume = volumeFor(trackId); };
-    return playSteward(c.voice, context, c.volume / 100, setNotice, { onStart: duck, onEnd: restore });
+    const duck = () => { voiceDucking.current = true; setVoicePlaying(true); if (playingRef.current) engine.volume = volumeFor(trackId); };
+    const restore = () => { voiceDucking.current = false; setVoicePlaying(false); if (playingRef.current && stateRef.current.track === trackId) engine.volume = volumeFor(trackId); };
+    const voice = options.profile ? { ...c.voice, profile: options.profile } : c.voice;
+    return playSteward(voice, context, c.volume / 100, setNotice, { onStart: duck, onEnd: restore }, { recordingId: options.recordingId });
   }, [volumeFor]);
-  const previewVoice = useCallback(profile => {
+  const stopVoice = useCallback(() => { stopSteward(); setVoicePlaying(false); }, []);
+  const previewVoice = useCallback((profile, recordingId) => {
     const c = latest.current.config;
-    if (c.muted || c.silent) { setNotice('Unmute audio to preview a voice.'); return false; }
+    if (c.muted || c.silent || c.voice.silent) { setNotice('Unmute voice to preview a recording.'); return false; }
     setNotice('');
     const engine = engines.current[active.current];
     const trackId = stateRef.current.track;
-    const duck = () => { if (playingRef.current) engine.volume = volumeFor(trackId) * .25; };
-    const restore = () => { if (playingRef.current && stateRef.current.track === trackId) engine.volume = volumeFor(trackId); };
-    return playSteward({...c.voice, profile, greeting:'welcome'}, 'welcome', c.volume / 100, setNotice, { onStart: duck, onEnd: restore });
+    const duck = () => { voiceDucking.current = true; setVoicePlaying(true); if (playingRef.current) engine.volume = volumeFor(trackId); };
+    const restore = () => { voiceDucking.current = false; setVoicePlaying(false); if (playingRef.current && stateRef.current.track === trackId) engine.volume = volumeFor(trackId); };
+    return playSteward({...c.voice, profile, greeting:'welcome'}, 'welcome', c.volume / 100, setNotice, { onStart: duck, onEnd: restore }, { recordingId });
   }, [volumeFor]);
   useEffect(() => {
     const pair = engines.current;
@@ -197,11 +201,11 @@ export function useAtmosphere(config, section, ready) {
     if (!frame.current && stateRef.current.track) a.volume = volumeFor(stateRef.current.track);
     engines.current.forEach(el => { el.muted = config.muted || config.silent; });
     if (config.silent) pause();
-    if (config.muted || config.silent || !config.voice.enabled) {
+    if (config.muted || config.silent || config.voice.silent || !config.voice.enabled) {
       if (config.muted || config.silent) engines.current.forEach(el => { el.volume = 0; });
       stopSteward();
     }
-  }, [config.volume, config.musicVolume, config.effectsVolume, config.muted, config.silent, config.tracks, config.voice.enabled, volumeFor, pause]);
+  }, [config.volume, config.musicVolume, config.effectsVolume, config.muted, config.silent, config.tracks, config.voice.enabled, config.voice.silent, volumeFor, pause]);
   const previousSection = useRef(section);
   useEffect(() => {
     if (previousSection.current === section) return;
@@ -216,5 +220,5 @@ export function useAtmosphere(config, section, ready) {
     }
   }, [section, ready, effect, play]);
   const playTrack = useCallback(id => play('single:' + id, id, true), [play]);
-  return { ...playback, notice, setNotice, play, playTrack, pause, stop, resume, skip, effect, speak, previewVoice };
+  return { ...playback, notice, setNotice, voicePlaying, play, playTrack, pause, stop, resume, skip, effect, speak, stopVoice, previewVoice };
 }
