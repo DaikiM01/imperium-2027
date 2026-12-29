@@ -90,14 +90,50 @@
 .background-preview span { background: #080808b0; padding: 6px 12px; border-radius: 6px; }
 .personal-slider { display: grid; grid-template-columns: 115px 1fr 42px; gap: 9px; align-items: center; font-size: 12px; color: #bcb09a; margin: 10px 0; }
 .personal-slider input { accent-color: var(--gold); min-width: 0; width: 100%; }
-.personal-inspiration { margin: 0 0 25px; }
+.personal-inspiration { margin: 26px 0 0; padding-top: 22px; border-top: 1px solid #382e20; }
+.personal-inspiration-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.personal-inspiration-heading h2 { font: 500 27px Georgia,serif; margin: 7px 0 0; }
+.personal-inspiration-add { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 9px 13px; border: 1px solid #8e7040; border-radius: 8px; color: #e4cc98; background: #17130f; font-size: 12px; }
+.personal-inspiration-add:hover, .personal-inspiration-add:focus-visible { border-color: #c5a66c; background: #211a10; }
 .personal-figures { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .personal-figure { display: flex; gap: 12px; align-items: flex-start; }
 .personal-figure img, .figure-symbol { width: 58px; height: 68px; flex: none; object-fit: cover; border-radius: 6px; }
+.personal-figure-copy { flex: 1; min-width: 0; }
 .figure-symbol { display: grid; place-items: center; background: radial-gradient(#382715,#110e0a); border: 1px solid #4b3821; }
 .personal-figure small { font: 9px var(--technical); color: #b29a71; }
-.personal-figure h3 { font: 500 19px Georgia,serif; margin: 4px 0; }
-.personal-figure p { font-size: 12px; color: #b5aa97; line-height: 1.5; margin: 4px 0 8px; }
+.personal-figure h3 { font: 500 19px Georgia,serif; margin: 4px 0; overflow-wrap: anywhere; }
+.personal-figure p { font-size: 12px; color: #b5aa97; line-height: 1.5; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.personal-figure-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 7px; }
+.personal-figure-controls .small-icon { min-width: 36px; min-height: 36px; }
+.personal-figure-edit { display: inline-flex; align-items: center; gap: 5px; padding: 5px 2px; }
+.personal-inspiration-empty { margin: 0; padding: 14px; border: 1px dashed #494135; color: #aaa293; font-size: 13px; line-height: 1.5; }
+.vision-card { min-width: 0; height: 100%; }
+.vision-card-body { min-width: 0; }
+.vision-card .tracker-top { align-items: flex-start; gap: 10px; }
+.vision-card h3 { min-width: 0; overflow-wrap: anywhere; }
+.vision-card blockquote { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.vision-card-actions { display: flex; align-items: center; gap: 5px; flex: none; }
+.vision-card-actions .small-icon { min-width: 36px; min-height: 36px; }
+.reward-feature { min-width: 0; }
+.reward-feature-copy { width: 100%; padding-right: 54px !important; }
+.reward-feature-copy h2 { overflow-wrap: anywhere; }
+.reward-feature-copy p { max-width: 620px; margin: 8px 0 0; color: #d0c6b5; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.reward-feature-edit { position: absolute; top: 12px; right: 12px; z-index: 2; min-width: 40px; min-height: 40px; background: #100f0dcc; backdrop-filter: blur(8px); }
+.reward-image-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.reward-image-presets .eyebrow { flex-basis: 100%; }
+.reward-image-presets .outline-button { min-height: 40px; }
+.vision-order-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.vision-order-controls .eyebrow { flex-basis: 100%; }
+.vision-order-controls .outline-button { min-height: 40px; }
+@media (max-width: 700px) {
+  .personal-inspiration-heading { align-items: flex-start; flex-direction: column; }
+  .personal-inspiration-heading h2 { font-size: 24px; }
+  .personal-figure-controls .small-icon { min-width: 44px; min-height: 44px; }
+  .vision-card-actions .small-icon { min-width: 44px; min-height: 44px; }
+  .reward-feature-edit { min-width: 44px; min-height: 44px; }
+  .reward-feature-copy { padding-right: 58px !important; }
+  .vision-order-controls .outline-button { min-height: 44px; }
+}
 .performance-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 15px 0; }
 .performance-filters label { flex: 1 1 120px; min-width: 0; }
 .performance-note { font-size: 13px; color: #c6b48f; display: grid; gap: 6px; }

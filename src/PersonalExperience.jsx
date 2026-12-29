@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Clock, ImagePlus, Trash2 } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Clock, ImagePlus, Trash2, Plus, Pencil, ChevronUp, ChevronDown } from 'lucide-react';
 import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personalQuotes, deviceTimeZone, formatLocalTime, removeUploadedBackground } from './personalization';
 import { dayKey } from './data';
 import { readPicture } from './storage';
 import { newId } from './Editor';
 import { displayGreeting } from './timeGreeting.js';
 import { Laurel } from './ImperialArt';
+import { moveInspiration, normalizeInspirations } from './visionBoardModel.js';
 
 export function PhoenixMark({size = 48}) {
   return <svg width={size} height={size} viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -181,14 +182,31 @@ export function PersonalizationView({prefs, update, reduced}) {
     </section>
   </div>;
 }
-export function PersonalInspiration({prefs, model, open}) {
-  const figures = themes[prefs.theme].figures;
-  return <section className="personal-inspiration"><div className="eyebrow">{themes[prefs.theme].name.toUpperCase()} / ARCHETYPES</div>
-    <h2>Personal inspirations</h2><div className="personal-figures">{figures.map(([id,name,source,description]) =>
-      <article className="personal-figure" key={id}>
-        {model.archetypeImages?.[id]?.picture ? <img src={model.archetypeImages[id].picture} alt={'Portrait of ' + name}/> :
-          <div className="figure-symbol"><PersonalEmblem theme={id === 'phoenix' ? 'phoenix' : prefs.theme} size={38}/></div>}
-        <div><small>{source}</small><h3>{name}</h3><p>{description}</p>
-          <button className="text-link" onClick={() => open('archetype',id)}>Edit portrait <ArrowUpRight size={13}/></button></div>
-      </article>)}</div></section>;
+export function PersonalInspiration({prefs, model, open, updateModel}) {
+  const theme = themes[prefs?.theme] ? prefs.theme : 'chosen';
+  const figures = normalizeInspirations(model?.inspirations, themes, model?.archetypeImages)[theme];
+  const move = (id, direction) => updateModel(current => ({
+    ...current, inspirations: moveInspiration(current.inspirations, theme, id, direction),
+  }));
+  return <section className="personal-inspiration">
+    <div className="personal-inspiration-heading"><div><div className="eyebrow">{themes[theme].name.toUpperCase()} / ARCHETYPES</div><h2>Personal inspirations</h2></div>
+      <button type="button" className="personal-inspiration-add" onClick={() => open('inspiration', null, theme)}><Plus size={15}/> Add inspiration</button></div>
+    {!figures.length ? <p className="personal-inspiration-empty">No inspirations yet. Add a figure, idea or person you want to keep in view.</p> :
+      <div className="personal-figures">{figures.map((figure, index) => {
+        const picture = figure.picture || model.archetypeImages?.[figure.id]?.picture;
+        return <article className="personal-figure" key={figure.id}>
+          {picture ? <img src={picture} alt={'Portrait of ' + figure.name}/> :
+            <div className="figure-symbol"><PersonalEmblem theme={figure.id === 'phoenix' ? 'phoenix' : theme} size={38}/></div>}
+          <div className="personal-figure-copy">{figure.source && <small>{figure.source}</small>}<h3>{figure.name}</h3>
+            {figure.description && <p>{figure.description}</p>}
+            {figure.credit && <small className="personal-figure-credit">Image: {figure.credit}</small>}
+            <div className="personal-figure-controls">
+              <button type="button" className="small-icon" aria-label={'Move ' + figure.name + ' up'} disabled={index === 0} onClick={() => move(figure.id, -1)}><ChevronUp size={14}/></button>
+              <button type="button" className="small-icon" aria-label={'Move ' + figure.name + ' down'} disabled={index === figures.length - 1} onClick={() => move(figure.id, 1)}><ChevronDown size={14}/></button>
+              <button type="button" className="text-link personal-figure-edit" onClick={() => open('inspiration', figure.id, theme)}><Pencil size={13}/> Edit inspiration</button>
+            </div>
+          </div>
+        </article>;
+      })}</div>}
+  </section>;
 }

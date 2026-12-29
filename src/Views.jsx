@@ -10,6 +10,7 @@ import { ImperialArt, Laurel, MedicalMark, Ouroboros } from './ImperialArt';
 import { RealizedChart } from './RealizedChart';
 import HabitManager from './HabitManager';
 import { buildPersonalCodeEntry, createDefaultPersonalCode, deletePersonalCode, movePersonalCode, normalizePersonalCode, upsertPersonalCode } from './philosophyModel.js';
+import { createDefaultFeaturedReward, normalizeFeaturedReward } from './visionBoardModel.js';
 
 export const pillarIcons = {
   finance: Coins, wealth: Landmark, family: Heart, medical: MedicalMark, physical: Activity, mental: Brain,
@@ -143,20 +144,27 @@ export function ReviewsView({ model, open }) {
       {review ? <div className="review-text"><p><strong>Wins</strong><br/>{review.wins || '—'}</p><p><strong>Lessons</strong><br/>{review.lessons || '—'}</p><p><strong>Next priorities</strong><br/>{review.next || '—'}</p></div> : <Empty>No review saved for this period.</Empty>}
     </section></>;
 }
-export function BoardView({ model, open, inspiration }) {
-  return <><PageTitle kicker="VISUAL DIRECTION" title="Vision board">Collect your own images, intentions and quotes.</PageTitle>
-    {inspiration}
+export function BoardView({ model, open }) {
+  const featured = normalizeFeaturedReward(model?.featuredReward || createDefaultFeaturedReward());
+  const board = Array.isArray(model?.board) ? model.board : [];
+  return <>
     <section className="reward-feature">
-      <img src="/images/audi-r8.jpg" alt="Black Audi R8 V10 at night"/>
-      <div><div className="eyebrow">REWARDS · LONG TERM VISION</div><h2>Black Audi R8</h2>
-        <a href="https://commons.wikimedia.org/wiki/File:Audi_R8_V10_4S_FL_Matte_Black_(4).jpg" target="_blank" rel="noreferrer">Damian B Oh · CC BY-SA 4.0 ↗</a></div>
+      {featured.picture && <img src={featured.picture} alt={featured.title || 'Featured long-term reward'}/>}
+      <div className="reward-feature-copy"><div className="eyebrow">REWARDS · LONG TERM VISION</div><h2>{featured.title}</h2>
+        {featured.description && <p>{featured.description}</p>}</div>
+      <button type="button" className="small-icon reward-feature-edit" aria-label="Edit featured reward" onClick={() => open('featured-reward')}><Pencil size={15}/></button>
     </section>
     <div className="toolbar"><Action primary onClick={() => open('board')}><Plus size={16}/> Add board item</Action></div>
-    <div className="vision-grid">{model.board.map(item => <article className="vision-card" key={item.id}>
-      {item.picture ? <img src={item.picture} alt={item.title || 'Vision board image'}/> : <div className="vision-placeholder"><Ouroboros size={54}/></div>}
-      <div className="vision-card-body"><div className="tracker-top"><h3>{item.title || 'Intention'}</h3><button className="small-icon" aria-label="Edit board item" onClick={() => open('board', item.id)}><Pencil size={15}/></button></div>
-        {item.quote && <blockquote>{item.quote}</blockquote>}</div>
-    </article>)}</div>{!model.board.length && <Empty>Add a picture or quote to begin your board.</Empty>}
+    <div className="vision-grid">{board.map(item => {
+      const note = item.quote ?? item.description ?? item.note;
+      return <article className="vision-card" key={item.id}>
+        {item.picture ? <img src={item.picture} alt={item.title || 'Vision board image'}/> : <div className="vision-placeholder"><Ouroboros size={54}/></div>}
+        <div className="vision-card-body"><div className="tracker-top"><h3>{item.title || 'Intention'}</h3>
+          <button type="button" className="small-icon" aria-label={'Edit ' + (item.title || 'board item')} onClick={() => open('board', item.id)}><Pencil size={15}/></button>
+        </div>
+          {note && <blockquote>{note}</blockquote>}</div>
+      </article>;
+    })}</div>{!board.length && <Empty>Add a picture or quote to begin your board.</Empty>}
   </>;
 }
 export function AchievementsView({ model, open }) {
