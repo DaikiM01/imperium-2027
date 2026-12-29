@@ -6,6 +6,7 @@ import { PhoenixMark } from './PersonalExperience';
 import { themes } from './personalization';
 import { dailyHabitSummary, habitQualifies, habitValue, setHabitCompletion, toggleHabitCompletion } from './habitModel';
 import { deviceTimeZone, formatLocalTime } from './personalization';
+import { displayGreeting } from './timeGreeting.js';
 
 const point = (radius, angle) => {
   const a = (angle - 90) * Math.PI / 180;
@@ -90,6 +91,7 @@ function DailyHabit({ habit, model, today, updateModel }) {
 export function CommandDashboard({ model, go, open, personal, updateModel = () => {} }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 1000); return () => window.clearInterval(timer); }, []);
+  const greeting = displayGreeting(now, personal?.name || model.name || 'Monarch');
   const today = dayKey(now);
   const daily = dailyHabitSummary(model, today);
   const trades = (model.trades || []).filter(t => t.pnl !== null && t.pnl !== '' && t.pnl !== undefined && Number.isFinite(Number(t.pnl)));
@@ -104,12 +106,12 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
   return <>
     <div className="mobile-command-intro">
       <DisciplineEmblem theme={personal?.theme || 'chosen'} size={48}/>
-      <div><span className="system-kicker"><i/> PERSONAL SYSTEM</span><strong>Welcome back, Master.</strong>
+      <div><span className="system-kicker"><i/> PERSONAL SYSTEM</span><strong aria-live="polite">{greeting}</strong>
         <time dateTime={now.toISOString()}>{formatLocalTime(now, personal?.timeFormat || '24h', deviceTimeZone())} · {now.toLocaleDateString(undefined, {weekday:'long', month:'long', day:'numeric'})}</time>
       </div>
     </div>
     <div className="command-heading">
-      <div><div className="system-kicker"><span/> {themes[personal?.theme || 'chosen'].name.toUpperCase()} <b>/</b> 01</div><h1>Command center</h1><p>Your objectives, discipline and financial records at a glance.</p></div>
+      <div><div className="system-kicker"><span/> {themes[personal?.theme || 'chosen'].name.toUpperCase()} <b>/</b> 01</div><p className="command-greeting" aria-live="polite">{greeting}</p><h1>Command center</h1><p>Your objectives, discipline and financial records at a glance.</p></div>
       <div className="command-date"><span className="live-dot"/> {now.toLocaleDateString('en-US', {weekday:'long', month:'short', day:'numeric'})}</div>
     </div>
     <div className="command-grid">

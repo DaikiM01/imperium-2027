@@ -58,8 +58,9 @@ test('mobile command center renders the matching Wolf and Phoenix emblems with a
   assert.match(wolf,/Chosen One wolf emblem/);
   assert.match(phoenix,/Phoenix discipline emblem/);
   const model={goals:{},trades:[],history:{},habitValues:{},habits:[{id:'read',label:'Read',trackingType:'duration',target:20,unit:'minutes',frequency:'daily'}]};
-  const html=renderToStaticMarkup(React.createElement(CommandDashboard,{model,go:()=>{},open:()=>{},personal:{theme:'chosen',timeFormat:'12h'}}));
-  assert.match(html,/Welcome back, Master\./);
+  const html=renderToStaticMarkup(React.createElement(CommandDashboard,{model,go:()=>{},open:()=>{},personal:{theme:'chosen',timeFormat:'12h',name:'Honored One'}}));
+  assert.match(html,/Good (morning|afternoon|evening|night), Honored One\./);
+  assert.doesNotMatch(html,/Welcome back, Master\./);
   assert.match(html,/Read progress/);
   assert.match(html,/type=\"number\"/);
   assert.match(html,/0% of today/);

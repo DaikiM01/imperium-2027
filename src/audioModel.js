@@ -1,3 +1,5 @@
+import { greetingPeriodFromHour } from './timeGreeting.js';
+
 export const atmosphereProfiles = [
   { id: 'awakening', name: 'AWAKENING', description: 'Morning motivation', playlistId: 'awakening' },
   { id: 'trading', name: 'THE TRADING FLOOR', description: 'Electronic focus', playlistId: 'trading' },
@@ -25,6 +27,7 @@ export const greetings = {
   morning: 'Good morning, Master.',
   afternoon: 'Good afternoon, Master.',
   evening: 'Good evening, Master.',
+  night: 'Good night, Master.',
   objectives: 'Your objectives await.',
   completed: 'All daily objectives completed. Excellent work, Master.',
   review: 'Welcome back, Master. Let us review the day.',
@@ -94,7 +97,7 @@ export function defaultAudio() {
     voice: { enabled: false, volume: 65, rate: .92, greeting: 'welcome', intro: false,
       profile: 'masculine', deviceVoices: { masculine: '', feminine: '' }, frequency: 'session', milestones: false, weekly: false,
       trigger: 'entry', recordings: { masculine: '', feminine: '' }, cloudRecordings: { masculine: '', feminine: '' },
-      timeGreetings: { morning: 'morning', afternoon: 'welcome', evening: 'review' } },
+      timeGreetings: { morning: 'morning', afternoon: 'welcome', evening: 'review', night: 'night' } },
   };
 }
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -237,7 +240,7 @@ export function nextTrackId(ids, current, { shuffle = false, repeat = 'off' } = 
 export function greetingFor(config, context = 'welcome', hour = new Date().getHours()) {
   if (context === 'milestone' || context === 'weekly') return greetings[context];
   if (config.greeting === 'time') {
-    const period = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+    const period = greetingPeriodFromHour(hour);
     return greetings[config.timeGreetings?.[period]] || greetings.welcome;
   }
   return greetings[config.greeting] || greetings.welcome;

@@ -451,3 +451,14 @@ body { background: #050505; }
   .more-sheet .nav-item { padding: 10px; border-radius: 8px; }
   .imperium .mobile-nav button.selected { background: linear-gradient(180deg, #2b2012, transparent); }
 }
+
+
+.command-greeting {
+  margin: 10px 0 2px;
+  color: #d7bf8b;
+  font: 500 clamp(19px, 2vw, 25px)/1.2 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.02em;
+}
+@media (max-width: 700px) {
+  .command-greeting { display: none; }
+}

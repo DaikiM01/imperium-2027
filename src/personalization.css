@@ -267,3 +267,34 @@
   border: 1px solid #463721; border-radius: 9px; padding: 10px;
 }
 .voice-profile-controls small { color: #aa9b82; }
+
+
+/* Personal Code keeps the existing quote cards and gives editing a quiet home. */
+.philosophy-toolbar { margin: 0 0 12px; }
+.philosophy-add-code {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 40px; padding: 0 12px; color: #d6bc85; background: #1a1916;
+  border: 1px solid #6e5938; border-radius: 3px; font-size: 12px;
+}
+.philosophy-add-code:hover { color: #f1dbac; border-color: #b08a4e; box-shadow: 0 0 14px #c5a05920; }
+.philosophy-entry-card { min-width: 0; overflow-wrap: anywhere; }
+.philosophy-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.philosophy-card-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; min-width: 0; }
+.philosophy-entry-title { color: #c9b78f; font-size: 11px; letter-spacing: .04em; overflow-wrap: anywhere; }
+.philosophy-card-actions { display: flex; flex: none; gap: 2px; }
+.philosophy-card-actions .small-icon { width: 30px; height: 30px; color: #b7a477; opacity: .78; }
+.philosophy-card-actions .small-icon:hover:not(:disabled) { opacity: 1; color: #ead29d; }
+.philosophy-card-actions .small-icon:disabled { opacity: .28; cursor: default; }
+.philosophy-entry-card blockquote { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: normal; white-space: pre-wrap; }
+.philosophy-entry-card > p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.philosophy-entry-card .philosophy-author { margin-top: 9px; color: #b9a16f; font-size: 12px; font-style: italic; }
+.philosophy-editor-card { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.philosophy-editor-card label { display: grid; gap: 5px; color: #b8ad98; font-size: 12px; }
+.philosophy-editor-card textarea { min-height: 74px; resize: vertical; }
+.philosophy-editor-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.philosophy-editor-actions button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+@media (max-width: 430px) {
+  .philosophy-card-head { gap: 5px; }
+  .philosophy-card-actions { gap: 0; }
+  .philosophy-card-actions .small-icon { width: 28px; height: 32px; padding: 0; }
+}

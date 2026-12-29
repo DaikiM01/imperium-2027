@@ -3,11 +3,13 @@ import {
   ArrowUpRight, Plus, Pencil, Check, Flame, Coins, Landmark, Heart, Activity,
   Brain, BookOpen, Wallet, ChartNoAxesCombined, CalendarDays, Trophy, Image,
   ScrollText, Compass, Quote, Library, FlaskConical, Users, AudioLines,
+  ChevronUp, ChevronDown, Trash2,
 } from 'lucide-react';
 import { pillars, quotes, dayKey, streak, goalProgress, formatMoney, periodKey } from './data';
 import { ImperialArt, Laurel, MedicalMark, Ouroboros } from './ImperialArt';
 import { RealizedChart } from './RealizedChart';
 import HabitManager from './HabitManager';
+import { buildPersonalCodeEntry, createDefaultPersonalCode, deletePersonalCode, movePersonalCode, normalizePersonalCode, upsertPersonalCode } from './philosophyModel.js';
 
 export const pillarIcons = {
   finance: Coins, wealth: Landmark, family: Heart, medical: MedicalMark, physical: Activity, mental: Brain,
@@ -166,9 +168,57 @@ export function AchievementsView({ model, open }) {
     {!completed.length && !model.milestones.length && <Empty>Your achievements will appear here when you reach a target or add a milestone.</Empty>}
   </>;
 }
-export function PhilosophyView() {
+function PhilosophyEditor({ entry, onSave, onCancel, className }) {
+  const [draft, setDraft] = useState(() => entry || { title: '', quote: '', description: '', author: '' });
+  const patch = (key, value) => setDraft(current => ({ ...current, [key]: value }));
+  return <form className={className} onSubmit={event => { event.preventDefault(); onSave(draft); }}>
+    <div className="eyebrow">{entry ? 'EDIT PERSONAL CODE' : 'NEW PERSONAL CODE'}</div>
+    <label>Title (optional)<input maxLength="100" value={draft.title} onChange={event => patch('title', event.target.value)} placeholder="A name for this principle"/></label>
+    <label>Principle or quote<textarea required rows="5" maxLength="12000" value={draft.quote} onChange={event => patch('quote', event.target.value)} placeholder="Write your principle or quote"/></label>
+    <label>Description (optional)<textarea rows="3" maxLength="5000" value={draft.description} onChange={event => patch('description', event.target.value)} placeholder="What this means to you"/></label>
+    <label>Author (optional)<input maxLength="160" value={draft.author} onChange={event => patch('author', event.target.value)} placeholder="Attribution"/></label>
+    <div className="philosophy-editor-actions"><button type="button" className="outline-button" onClick={onCancel}>Cancel</button><button type="submit" className="gold-button" disabled={!draft.quote.trim()}><Check size={14}/> Save code</button></div>
+  </form>;
+}
+
+export function PhilosophyView({ model, updateModel }) {
+  const entries = normalizePersonalCode(model?.personalCode);
+  const [editingId, setEditingId] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const saveEntry = (draft, existingId) => {
+    const id = existingId || globalThis.crypto?.randomUUID?.() || ('personal-code-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+    const entry = buildPersonalCodeEntry(draft, id);
+    if (!entry.quote) return;
+    updateModel(current => ({ ...current, personalCode: upsertPersonalCode(current.personalCode ?? createDefaultPersonalCode(), entry) }));
+    setAdding(false);
+    setEditingId(null);
+  };
+  const removeEntry = entry => {
+    const label = entry.title.trim() || entry.quote.slice(0, 60);
+    if (!window.confirm('Delete this personal code entry' + (label ? ' (“' + label + '”)' : '') + '?')) return;
+    updateModel(current => ({ ...current, personalCode: deletePersonalCode(current.personalCode ?? createDefaultPersonalCode(), entry.id) }));
+    if (editingId === entry.id) setEditingId(null);
+  };
+  const moveEntry = (entry, direction) => updateModel(current => ({
+    ...current,
+    personalCode: movePersonalCode(current.personalCode ?? createDefaultPersonalCode(), entry.id, direction),
+  }));
   return <><PageTitle kicker="PERSONAL CODE" title="Philosophy">Ideas and inspirations to return to as you build.</PageTitle>
-    <div className="quote-grid">{quotes.map(([text, meaning], i) => <article className="quote-card" key={text}><span className="eyebrow">CODE 0{i + 1}</span><blockquote>{text}</blockquote><p>{meaning}</p></article>)}</div>
+    <div className="toolbar philosophy-toolbar"><span className="eyebrow">YOUR PRINCIPLES</span><button type="button" className="philosophy-add-code" onClick={() => { setEditingId(null); setAdding(true); }}><Plus size={15}/> Add Code</button></div>
+    <div className="quote-grid">{entries.map((entry, index) => <article className="quote-card philosophy-entry-card" key={entry.id}>
+      {editingId === entry.id ? <PhilosophyEditor className="philosophy-editor-card philosophy-inline-editor" entry={entry} onCancel={() => setEditingId(null)} onSave={draft => saveEntry(draft, entry.id)}/> : <>
+        <div className="philosophy-card-head"><div className="philosophy-card-label"><span className="eyebrow">CODE {String(index + 1).padStart(2, '0')}</span>{entry.title && <span className="philosophy-entry-title">{entry.title}</span>}</div>
+          <div className="philosophy-card-actions">
+            <button type="button" className="small-icon" aria-label={'Move ' + (entry.title || 'code ' + (index + 1)) + ' up'} disabled={index === 0} onClick={() => moveEntry(entry, -1)}><ChevronUp size={14}/></button>
+            <button type="button" className="small-icon" aria-label={'Move ' + (entry.title || 'code ' + (index + 1)) + ' down'} disabled={index === entries.length - 1} onClick={() => moveEntry(entry, 1)}><ChevronDown size={14}/></button>
+            <button type="button" className="small-icon" aria-label={'Edit ' + (entry.title || 'code ' + (index + 1))} onClick={() => { setAdding(false); setEditingId(entry.id); }}><Pencil size={14}/></button>
+            <button type="button" className="small-icon danger" aria-label={'Delete ' + (entry.title || 'code ' + (index + 1))} onClick={() => removeEntry(entry)}><Trash2 size={14}/></button>
+          </div>
+        </div>
+        <blockquote>{entry.quote}</blockquote>{entry.description && <p>{entry.description}</p>}{entry.author && <p className="philosophy-author">— {entry.author}</p>}
+      </>}
+    </article>)}{adding && <PhilosophyEditor className="quote-card philosophy-editor-card" onCancel={() => setAdding(false)} onSave={draft => saveEntry(draft)}/>}</div>
+    {!entries.length && !adding && <div className="empty-state">Your personal code is empty. Add a principle or quote when you are ready.</div>}
     <section className="panel content-section"><div className="eyebrow">INSPIRATIONS</div><h2>Figures of resolve</h2><p>Daiki Aomine · Kiyotaka Ayanokoji · Alexander the Great · Julius Caesar</p>
       <div className="symbol-row"><span><MedicalMark/> Rod of Asclepius</span><span><Ouroboros/> Ouroboros</span><span><Laurel/> Laurel wreath</span></div>
     </section>
