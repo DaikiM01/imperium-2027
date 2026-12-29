@@ -5,11 +5,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import react from '@vitejs/plugin-react';
 import { createServer } from 'vite';
 
-let vite, SequenceAcademy, HabitManager, ResearchLab, ResearchPreview, AcademyErrorBoundary;
+let vite, SequenceAcademy, HabitManager, formatHabitCount, ResearchLab, ResearchPreview, AcademyErrorBoundary;
 before(async () => {
   vite = await createServer({ root: process.cwd(), configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
   ({ default: SequenceAcademy } = await vite.ssrLoadModule('/src/SequenceAcademy.jsx'));
-  ({ default: HabitManager } = await vite.ssrLoadModule('/src/HabitManager.jsx'));
+  ({ default: HabitManager, formatHabitCount } = await vite.ssrLoadModule('/src/HabitManager.jsx'));
   ({ ResearchLab, ResearchPreview } = await vite.ssrLoadModule('/src/ResearchLab.jsx'));
   ({ AcademyErrorBoundary } = await vite.ssrLoadModule('/src/AcademyErrorBoundary.jsx'));
 });
@@ -127,4 +127,12 @@ test('Habit manager renders without existing habits and does not invent completi
   assert.match(html, /No active habits/);
   assert.match(html, /No habits yet|—/);
   assert.doesNotMatch(html, /100%/);
+});
+
+test('habit status counts stay compact and readable at large account sizes', () => {
+  assert.equal(formatHabitCount(0), '0');
+  assert.equal(formatHabitCount(999), '999');
+  assert.equal(formatHabitCount(1000), '1K');
+  assert.equal(formatHabitCount(1250), '1.3K');
+  assert.equal(formatHabitCount(1250000), '1.3M');
 });
