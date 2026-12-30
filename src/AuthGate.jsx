@@ -68,7 +68,7 @@ export function AuthGate({ children }) {
     const { error: signOutError } = await supabase.auth.signOut();
     if (signOutError) throw signOutError;
   };
-  return <>{React.cloneElement(children, { key: session.user.id, onSignOut: signOut })}</>;
+  return <>{React.cloneElement(children, { key: session.user.id, userId: session.user.id, onSignOut: signOut })}</>;
 }
 
 function AuthShell({ children }) {

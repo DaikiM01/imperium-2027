@@ -5,7 +5,7 @@ import { Menu, Settings, ChevronRight, X, Search, SlidersHorizontal } from 'luci
 import { initialGoals, initialHabits, quotes, dayKey } from './data';
 import { createDefaultPersonalCode } from './philosophyModel.js';
 import { setHabitCompletion } from './habitModel';
-import { legacyData, readWorkspace, writeWorkspace, restoreWorkspace, getStorageUser } from './storage';
+import { legacyData, readWorkspaceSnapshot, writeWorkspace, restoreWorkspace, getStorageUser } from './storage';
 import { Laurel } from './ImperialArt';
 import {
   navGroups, GoalsView, HabitsView, JournalView, ReviewsView,
@@ -45,6 +45,7 @@ import './cinematic.css';
 import './command-system.css';
 import './personalization.css';
 import './forge.css';
+import './interface-refinement.css';
 
 const ResearchLab = lazy(() => import('./ResearchLab').then(module => ({ default: module.ResearchLab })));
 
@@ -82,10 +83,12 @@ function TradingZone({ model, open, go, initialTab, research, setResearch, resea
       <p className="empty-state">{researchStatus === 'error' ? 'Research storage could not be opened. Your saved data has not been changed.' : 'Opening research ledger…'}</p>}
   </>;
 }
-function App({ onSignOut }) {
+function App({ onSignOut, userId }) {
   const [model, setModel] = useState(initialWorkspace);
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState('');
+  const [saveStatus, setSaveStatus] = useState('loading');
+  const [saveError, setSaveError] = useState('');
   const [page, setPage] = useState(() => window.matchMedia('(max-width: 700px)').matches ? 'Overview' : 'Home');
   const [selected, setSelected] = useState('');
   const [editor, setEditor] = useState(null);
@@ -100,6 +103,11 @@ function App({ onSignOut }) {
   const [zoneSection, setZoneSection] = useState('Trading journal');
   const [academyChapterJump, setAcademyChapterJump] = useState('');
   const writes = useRef(Promise.resolve());
+  const ownerIdRef = useRef(userId || getStorageUser());
+  const revisionRef = useRef(null);
+  const saveGeneration = useRef(0);
+  const lastQueuedModel = useRef(null);
+  const lastQueuedPromise = useRef(null);
   const modelRef = useRef(model);
   modelRef.current = model;
   const section = page === 'Trading zone' ? zoneSection : page;
@@ -118,6 +126,37 @@ function App({ onSignOut }) {
   function updateAudio(updater) {
     setModel(m => ({ ...m, audio: typeof updater === 'function' ? updater(m.audio) : updater }));
   }
+  function enqueueWorkspaceSave(snapshot, force = false) {
+    if (!force && lastQueuedModel.current === snapshot && lastQueuedPromise.current) return lastQueuedPromise.current;
+    const generation = ++saveGeneration.current;
+    setSaveStatus('saving');
+    setSaveError('');
+    const write = writes.current.catch(() => {}).then(async () => {
+      const ownerId = ownerIdRef.current;
+      if (!ownerId || getStorageUser() !== ownerId) {
+        const error = new Error('The signed-in account changed before this save could finish. The previous account was not modified.');
+        error.code = 'WORKSPACE_ACCOUNT_CHANGED';
+        throw error;
+      }
+      const result = await writeWorkspace(snapshot, { userId: ownerId, expectedUpdatedAt: revisionRef.current });
+      revisionRef.current = result.updatedAt;
+      return result;
+    });
+    writes.current = write;
+    lastQueuedModel.current = snapshot;
+    lastQueuedPromise.current = write;
+    write.then(() => {
+      if (generation === saveGeneration.current && modelRef.current === snapshot) {
+        setSaveStatus('saved');
+        setSaveError('');
+      }
+    }).catch(error => {
+      if (generation !== saveGeneration.current) return;
+      setSaveStatus(error?.code === 'WORKSPACE_CONFLICT' || error?.code === 'WORKSPACE_ACCOUNT_CHANGED' ? 'conflict' : 'error');
+      setSaveError(error?.message || 'Your changes could not be saved. They remain in this page until you retry or export them.');
+    });
+    return write;
+  }
   async function persistAudio(updater) {
     if (!ready) throw new Error('Wait for the authenticated workspace to finish loading before syncing audio.');
     const current = modelRef.current;
@@ -125,17 +164,17 @@ function App({ onSignOut }) {
     const nextModel = { ...current, audio: nextAudio };
     modelRef.current = nextModel;
     setModel(nextModel);
-    const write = writes.current.catch(() => {}).then(() => writeWorkspace(nextModel));
-    writes.current = write;
-    await write;
-    setStorageError('');
+    await enqueueWorkspaceSave(nextModel);
     return nextAudio;
   }
 
   useEffect(() => {
     let active = true;
-    readWorkspace().then(saved => {
+    readWorkspaceSnapshot(ownerIdRef.current).then(snapshot => {
       if (!active) return;
+      if (getStorageUser() !== ownerIdRef.current) return;
+      revisionRef.current = snapshot.updatedAt;
+      const saved = snapshot.workspace;
       if (saved) setModel({ ...initialWorkspace(), ...saved,
         featuredReward: normalizeFeaturedReward(saved.featuredReward),
         inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
@@ -147,8 +186,9 @@ function App({ onSignOut }) {
       const hasBankVoice = ['masculine', 'feminine'].some(profile => (voice.bank?.[profile] || []).some(item => item.enabled !== false && (item.audioId || item.cloudPath)));
       const hasVoice = Object.values(voice.recordings).some(Boolean) || Object.values(voice.deviceVoices).some(Boolean) || hasBankVoice;
       if (voice.intro || voice.enabled && hasVoice && voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted)) setEntryOpen(true);
+      setSaveStatus('saved');
       setReady(true);
-    }).catch(() => { if (active) setStorageError('Local storage could not be opened. Changes will not be saved.'); });
+    }).catch(error => { if (active) { setStorageError(error?.message || 'Your authenticated workspace could not be loaded. Changes have not been saved.'); setSaveStatus('error'); } });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -160,10 +200,26 @@ function App({ onSignOut }) {
   }, []);
   useEffect(() => {
     if (!ready) return;
-    writes.current = writes.current.catch(() => {}).then(() => writeWorkspace(model))
-      .then(() => setStorageError(''))
-      .catch(() => setStorageError('Could not save locally. Check available device storage before closing this page.'));
+    enqueueWorkspaceSave(model).catch(() => {});
   }, [model, ready]);
+
+  useEffect(() => {
+    if (!ready) return undefined;
+    let active = true;
+    const checkForRemoteChange = async () => {
+      if (!active || document.visibilityState === 'hidden' || !ownerIdRef.current) return;
+      try {
+        const latest = await readWorkspaceSnapshot(ownerIdRef.current);
+        if (active && latest.updatedAt && revisionRef.current && latest.updatedAt !== revisionRef.current) {
+          setSaveStatus('conflict');
+          setSaveError('A newer workspace version was saved on another device. Your current page is unchanged and has not overwritten it. Export this page’s unsaved copy before refreshing.');
+        }
+      } catch { /* the next save still uses the database compare-and-swap guard */ }
+    };
+    window.addEventListener('focus', checkForRemoteChange);
+    document.addEventListener('visibilitychange', checkForRemoteChange);
+    return () => { active = false; window.removeEventListener('focus', checkForRemoteChange); document.removeEventListener('visibilitychange', checkForRemoteChange); };
+  }, [ready]);
 
   function go(next, pillar = '') {
     if (next === 'Trading zone') setZoneSection(pillar === 'lab' ? 'Infinite Sequence' : pillar === 'academy' ? 'Academy' : 'Trading journal');
@@ -181,59 +237,61 @@ function App({ onSignOut }) {
       });
       return;
     }
-    if (type === 'trade' && id && typeof id === 'object' && id.clone) { setEditor({ type, id: null, draft: id.clone }); return; }
-    setEditor({ type, id, scope });
+    if (type === 'trade' && id && typeof id === 'object' && id.clone) { setEditor({ type, id: null, draftId: newId(), draft: id.clone }); return; }
+    setEditor({ type, id, scope, ...(!id ? { draftId: newId() } : {}) });
   }
-  function save(data, picture) {
+  async function save(data, picture) {
     const { type, id } = editor;
+    const recordId = id || editor.draftId || newId();
+    const current = modelRef.current;
+    const upsert = (list, item) => id ? list.map(x => x.id === id ? item : x) : [item, ...list];
+    let next = current;
+    if (type === 'goal') next = { ...current, goals: { ...current.goals, [id]: {
+      title: data.title.trim(), unit: data.unit.trim(), target: nullableNumber(data.target),
+      current: nullableNumber(data.current), deadline: data.deadline,
+    } } };
+    else if (type === 'settings') next = { ...current, name: data.name.trim(),
+      appearance: { ...current.appearance, reducedEffects: data.reducedEffects === 'on' },
+      audio: { ...current.audio, voice: { ...current.audio.voice, intro: data.intro === 'on' } } };
+    else if (type === 'book') next = { ...current, reading: { ...current.reading, [id]: normalizeReading(data.status, data.progress, data.notes) } };
+    else if (type === 'archetype') next = { ...current, archetypeImages: { ...current.archetypeImages, [id]: { picture, credit: data.credit || '' } } };
+    else if (type === 'featured-reward') next = { ...current, featuredReward: {
+      title: String(data.title || '').trim(), description: String(data.description || '').trim(), picture: picture || '',
+    } };
+    else if (type === 'inspiration') {
+      const theme = editor.scope === 'phoenix' ? 'phoenix' : 'chosen';
+      const entry = { id: recordId, name: String(data.name || '').trim(), source: String(data.source || '').trim(),
+        description: String(data.description || '').trim(), picture: picture || '', credit: String(data.credit || '').trim() };
+      const inspirations = upsertInspiration(current.inspirations, theme, entry);
+      next = { ...current, inspirations, archetypeImages: { ...(current.archetypeImages || {}), [entry.id]: { picture: entry.picture, credit: entry.credit } } };
+    } else if (type === 'habit') next = { ...current, habits: [...current.habits, { id: recordId, label: data.label.trim() }] };
+    else if (type === 'review') next = { ...current, reviews: { ...current.reviews, [id]: { wins: data.wins, lessons: data.lessons, next: data.next } } };
+    else {
+      const item = { ...data, id: recordId, ...(type === 'trade' || type === 'board' ? { picture } : {}) };
+      if (type === 'trade') {
+        const existing = id ? current.trades.find(trade => trade.id === id) : {};
+        next = { ...current, trades: upsert(current.trades, buildTradeRecord(data, existing || {}, recordId, picture)) };
+      } else if (type === 'journal') next = { ...current, journal: upsert(current.journal, item) };
+      else if (type === 'board') next = { ...current, board: upsert(current.board, item) };
+      else if (type === 'milestone') next = { ...current, milestones: upsert(current.milestones, item) };
+      else if (type === 'tesla-note') next = { ...current, teslaNotes: upsert(current.teslaNotes, item) };
+    }
+    await updateWorkspace(next);
     if (type === 'milestone' && !id) { player.effect('achievement'); player.speak('milestone'); }
     if (type === 'review' && id?.startsWith('weekly:')) player.speak('weekly');
-    setModel(m => {
-      const upsert = (list, item) => id ? list.map(x => x.id === id ? item : x) : [item, ...list];
-      if (type === 'goal') return { ...m, goals: { ...m.goals, [id]: {
-        title: data.title.trim(), unit: data.unit.trim(), target: nullableNumber(data.target),
-        current: nullableNumber(data.current), deadline: data.deadline,
-      } } };
-      if (type === 'settings') return { ...m, name: data.name.trim(),
-        appearance: { ...m.appearance, reducedEffects: data.reducedEffects === 'on' },
-        audio: { ...m.audio, voice: { ...m.audio.voice, intro: data.intro === 'on' } } };
-      if (type === 'book') return { ...m, reading: { ...m.reading, [id]: normalizeReading(data.status, data.progress, data.notes) } };
-      if (type === 'archetype') return { ...m, archetypeImages: { ...m.archetypeImages, [id]: { picture, credit: data.credit || '' } } };
-      if (type === 'featured-reward') return { ...m, featuredReward: {
-        title: String(data.title || '').trim(), description: String(data.description || '').trim(), picture: picture || '',
-      } };
-      if (type === 'inspiration') {
-        const theme = editor.scope === 'phoenix' ? 'phoenix' : 'chosen';
-        const entry = { id: id || newId(), name: String(data.name || '').trim(), source: String(data.source || '').trim(),
-          description: String(data.description || '').trim(), picture: picture || '', credit: String(data.credit || '').trim() };
-        const inspirations = upsertInspiration(m.inspirations, theme, entry);
-        return { ...m, inspirations, archetypeImages: { ...(m.archetypeImages || {}), [entry.id]: { picture: entry.picture, credit: entry.credit } } };
-      }
-      if (type === 'habit') return { ...m, habits: [...m.habits, { id: newId(), label: data.label.trim() }] };
-      if (type === 'review') return { ...m, reviews: { ...m.reviews, [id]: { wins: data.wins, lessons: data.lessons, next: data.next } } };
-      const item = { ...data, id: id || newId(), ...(type === 'trade' || type === 'board' ? { picture } : {}) };
-      if (type === 'trade') {
-        const existing = id ? m.trades.find(trade => trade.id === id) : {};
-        const trade = buildTradeRecord(data, existing || {}, id || item.id, picture);
-        return { ...m, trades: upsert(m.trades, trade) };
-      }
-      if (type === 'journal') return { ...m, journal: upsert(m.journal, item) };
-      if (type === 'board') return { ...m, board: upsert(m.board, item) };
-      if (type === 'milestone') return { ...m, milestones: upsert(m.milestones, item) };
-      if (type === 'tesla-note') return { ...m, teslaNotes: upsert(m.teslaNotes, item) };
-      return m;
-    });
     setEditor(null);
   }
-  function remove() {
+  async function remove() {
+    const current = modelRef.current;
+    let next = current;
     if (editor.type === 'inspiration') {
       const theme = editor.scope === 'phoenix' ? 'phoenix' : 'chosen';
-      setModel(m => ({ ...m, inspirations: deleteInspiration(m.inspirations, theme, editor.id) }));
-      setEditor(null);
-      return;
+      next = { ...current, inspirations: deleteInspiration(current.inspirations, theme, editor.id) };
+    } else {
+      const key = { trade: 'trades', journal: 'journal', board: 'board', milestone: 'milestones', 'tesla-note': 'teslaNotes' }[editor.type];
+      if (key) next = { ...current, [key]: current[key].filter(x => x.id !== editor.id) };
     }
-    const key = { trade: 'trades', journal: 'journal', board: 'board', milestone: 'milestones', 'tesla-note': 'teslaNotes' }[editor.type];
-    if (key) setModel(m => ({ ...m, [key]: m[key].filter(x => x.id !== editor.id) }));
+    await updateWorkspace(next);
     setEditor(null);
   }
   async function restoreBackup({ workspace, records, audioFiles }) {
@@ -242,10 +300,23 @@ function App({ onSignOut }) {
     const restored = { ...initialWorkspace(), ...workspace, featuredReward: normalizeFeaturedReward(workspace.featuredReward),
       inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio),
       forge: normalizeForgeWorkspace(workspace.forge) };
-    await restoreWorkspace(restored, records, audioFiles);
+    const result = await restoreWorkspace(restored, records, audioFiles, { userId: ownerIdRef.current, expectedUpdatedAt: revisionRef.current });
+    revisionRef.current = result.updatedAt;
     setModel(restored);
     setResearch(records);
     setResearchStatus('ready');
+  }
+  function updateWorkspace(change) {
+    const current = modelRef.current;
+    const next = typeof change === 'function' ? change(current) : change;
+    if (!next || next === current) return Promise.resolve();
+    modelRef.current = next;
+    setModel(next);
+    return enqueueWorkspaceSave(next);
+  }
+  function retryWorkspaceSave() {
+    if (saveStatus === 'conflict') { setBackupOpen(true); return; }
+    enqueueWorkspaceSave(modelRef.current, true).catch(() => {});
   }
   function finishEntry(activate, music = false, selection = {}) {
     if (activate) {
@@ -295,7 +366,7 @@ function App({ onSignOut }) {
     book: 'Reading progress', archetype: 'Portrait and credit', 'featured-reward': 'Featured reward',
     inspiration: id ? 'Edit personal inspiration' : 'Add personal inspiration', 'tesla-note': id ? 'Edit Tesla note' : 'New Tesla note' };
   const boardPosition = type === 'board' && id ? model.board.findIndex(entry => entry.id === id) : -1;
-  const content = { model, go, open, updateModel: change => setModel(change) };
+  const content = { model, go, open, updateModel: updateWorkspace };
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}>
     <AutomaticAudioSync config={model.audio} persistAudio={persistAudio} ready={ready}/>
     <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
@@ -310,6 +381,13 @@ function App({ onSignOut }) {
         <button className="small-icon" aria-label="Workspace settings" onClick={() => open('settings')}><Settings size={18}/></button>
         {ready && <RecoveryBoundary key={section} label="Atmosphere player" navigationLabel="Open Atmosphere" onNavigate={() => go('Atmosphere')}><AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go} moreOpen={more}/></RecoveryBoundary>}
       </header>
+      {ready && saveStatus !== 'loading' && <div className={'workspace-save-status ' + saveStatus} aria-live="polite">
+        <span className="workspace-save-dot" aria-hidden="true"/>
+        <span>{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'All changes saved' : saveStatus === 'conflict' ? 'Newer changes detected — this page has not overwritten them' : navigator.onLine === false ? 'Connection interrupted — changes pending' : 'Unable to save — changes pending'}</span>
+        {saveStatus === 'error' && <button type="button" onClick={retryWorkspaceSave}>Retry</button>}
+        {saveStatus === 'conflict' && <button type="button" onClick={() => setBackupOpen(true)}>Export this copy</button>}
+        {saveError && <span className="workspace-save-detail">{saveError}</span>}
+      </div>}
       {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
       {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <RecoveryBoundary key={page} label={page === 'Atmosphere' ? 'Atmosphere and playlists' : page} onNavigate={() => { setMore(false); go('Overview'); }}><div className="page-content page-enter">
         {page === 'Home' && <PersonalHome prefs={personal} model={model} go={go}/>}
@@ -373,7 +451,12 @@ function App({ onSignOut }) {
           <label className="studio-toggle">Reduced visual effects<input type="checkbox" name="reducedEffects" defaultChecked={!!model.appearance?.reducedEffects}/></label>
           <label className="studio-toggle">Cinematic entrance<input type="checkbox" name="intro" defaultChecked={!!model.audio.voice.intro}/></label>
           <button type="button" className="outline-button" onClick={() => { setEditor(null); go('Atmosphere', 'steward'); }}>Welcome voice settings</button>
-          <button type="button" className="account-signout" onClick={async () => { try { await onSignOut?.(); } catch (err) { setStorageError(err?.message || 'Sign out failed.'); } }}>Sign out</button>
+          <button type="button" className="account-signout" onClick={async () => { try {
+            if (['saving','error','conflict'].includes(saveStatus)) {
+              if (!window.confirm('Some workspace changes are not confirmed as saved. Cancel to export them first, or choose OK to sign out anyway.')) return;
+            } else await writes.current;
+            await onSignOut?.();
+          } catch (err) { setStorageError(err?.message || 'Sign out failed.'); } }}>Sign out</button>
           <button type="button" className="outline-button" disabled={!ready || researchStatus !== 'ready'} onClick={() => {
             setEditor(null); setBackupOpen(true);
           }}>Workspace backup and restore</button>

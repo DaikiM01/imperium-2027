@@ -240,6 +240,32 @@ export function upsertStrengthTarget(value, entry) {
   return { ...forge, strengthTargets: current ? forge.strengthTargets.map(item => item === current ? target : item) : [...forge.strengthTargets, target] };
 }
 
+export function renameStrengthTarget(value, trackerId, name) {
+  const forge = normalizeForgeWorkspace(value);
+  const nextName = String(name || '').trim();
+  const target = forge.strengthTargets.find(item => item.id === trackerId);
+  if (!target || !nextName) return forge;
+  const exerciseId = target.exerciseId;
+  return {
+    ...forge,
+    strengthTargets: forge.strengthTargets.map(item => item.id === trackerId ? { ...item, name: nextName } : item),
+    // Keep the same template exercise ID so future routines retain their association.
+    // Completed sessions are immutable snapshots and their historical names stay intact.
+    weeklyPlan: Object.fromEntries(Object.entries(forge.weeklyPlan).map(([dayId, day]) => [dayId, {
+      ...day,
+      exercises: day.exercises.map(exercise => exercise.id === exerciseId ? { ...exercise, name: nextName } : exercise),
+    }])),
+  };
+}
+
+export function removeStrengthTarget(value, trackerId) {
+  const forge = normalizeForgeWorkspace(value);
+  if (!forge.strengthTargets.some(item => item.id === trackerId)) return forge;
+  // Tracker removal only removes the editable target. Workout templates, completed
+  // sessions, recorded sets, and session-derived personal records remain untouched.
+  return { ...forge, strengthTargets: forge.strengthTargets.filter(item => item.id !== trackerId) };
+}
+
 export function kgToLb(value) { return Number.isFinite(Number(value)) ? Number(value) / KG_PER_LB : null; }
 export function lbToKg(value) { return Number.isFinite(Number(value)) ? Number(value) * KG_PER_LB : null; }
 export function toKg(value, unit = 'kg') { return unit === 'lb' ? lbToKg(value) : finiteOrNull(value); }

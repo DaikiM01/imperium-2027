@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowUpRight, Plus, Pencil, Check, Flame, Coins, Landmark, Heart, Activity,
   Brain, BookOpen, Wallet, ChartNoAxesCombined, CalendarDays, Trophy, Image,
@@ -178,14 +178,24 @@ export function AchievementsView({ model, open }) {
 }
 function PhilosophyEditor({ entry, onSave, onCancel, className }) {
   const [draft, setDraft] = useState(() => entry || { title: '', quote: '', description: '', author: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const patch = (key, value) => setDraft(current => ({ ...current, [key]: value }));
-  return <form className={className} onSubmit={event => { event.preventDefault(); onSave(draft); }}>
+  return <form className={className} onSubmit={async event => {
+    event.preventDefault();
+    if (busy || !draft.quote.trim()) return;
+    setBusy(true); setError('');
+    try { await onSave(draft); }
+    catch (saveError) { setError(saveError?.message || 'This code is still pending. Use the workspace retry control and try Save again.'); }
+    finally { setBusy(false); }
+  }}>
     <div className="eyebrow">{entry ? 'EDIT PERSONAL CODE' : 'NEW PERSONAL CODE'}</div>
     <label>Title (optional)<input maxLength="100" value={draft.title} onChange={event => patch('title', event.target.value)} placeholder="A name for this principle"/></label>
     <label>Principle or quote<textarea required rows="5" maxLength="12000" value={draft.quote} onChange={event => patch('quote', event.target.value)} placeholder="Write your principle or quote"/></label>
     <label>Description (optional)<textarea rows="3" maxLength="5000" value={draft.description} onChange={event => patch('description', event.target.value)} placeholder="What this means to you"/></label>
     <label>Author (optional)<input maxLength="160" value={draft.author} onChange={event => patch('author', event.target.value)} placeholder="Attribution"/></label>
-    <div className="philosophy-editor-actions"><button type="button" className="outline-button" onClick={onCancel}>Cancel</button><button type="submit" className="gold-button" disabled={!draft.quote.trim()}><Check size={14}/> Save code</button></div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="philosophy-editor-actions"><button type="button" className="outline-button" onClick={onCancel} disabled={busy}>Cancel</button><button type="submit" className="gold-button" disabled={busy || !draft.quote.trim()}>{busy ? 'Saving…' : <><Check size={14}/> Save code</>}</button></div>
   </form>;
 }
 
@@ -193,11 +203,14 @@ export function PhilosophyView({ model, updateModel }) {
   const entries = normalizePersonalCode(model?.personalCode);
   const [editingId, setEditingId] = useState(null);
   const [adding, setAdding] = useState(false);
-  const saveEntry = (draft, existingId) => {
-    const id = existingId || globalThis.crypto?.randomUUID?.() || ('personal-code-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+  const pendingId = useRef(null);
+  const saveEntry = async (draft, existingId) => {
+    if (!pendingId.current) pendingId.current = existingId || globalThis.crypto?.randomUUID?.() || ('personal-code-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+    const id = existingId || pendingId.current;
     const entry = buildPersonalCodeEntry(draft, id);
-    if (!entry.quote) return;
-    updateModel(current => ({ ...current, personalCode: upsertPersonalCode(current.personalCode ?? createDefaultPersonalCode(), entry) }));
+    if (!entry.quote) throw new Error('Enter a principle or quote before saving.');
+    await updateModel(current => ({ ...current, personalCode: upsertPersonalCode(current.personalCode ?? createDefaultPersonalCode(), entry) }));
+    pendingId.current = null;
     setAdding(false);
     setEditingId(null);
   };
@@ -214,7 +227,7 @@ export function PhilosophyView({ model, updateModel }) {
   return <><PageTitle kicker="PERSONAL CODE" title="Philosophy">Ideas and inspirations to return to as you build.</PageTitle>
     <div className="toolbar philosophy-toolbar"><span className="eyebrow">YOUR PRINCIPLES</span><button type="button" className="philosophy-add-code" onClick={() => { setEditingId(null); setAdding(true); }}><Plus size={15}/> Add Code</button></div>
     <div className="quote-grid">{entries.map((entry, index) => <article className="quote-card philosophy-entry-card" key={entry.id}>
-      {editingId === entry.id ? <PhilosophyEditor className="philosophy-editor-card philosophy-inline-editor" entry={entry} onCancel={() => setEditingId(null)} onSave={draft => saveEntry(draft, entry.id)}/> : <>
+      {editingId === entry.id ? <PhilosophyEditor className="philosophy-editor-card philosophy-inline-editor" entry={entry} onCancel={() => { pendingId.current = null; setEditingId(null); }} onSave={draft => saveEntry(draft, entry.id)}/> : <>
         <div className="philosophy-card-head"><div className="philosophy-card-label"><span className="eyebrow">CODE {String(index + 1).padStart(2, '0')}</span>{entry.title && <span className="philosophy-entry-title">{entry.title}</span>}</div>
           <div className="philosophy-card-actions">
             <button type="button" className="small-icon" aria-label={'Move ' + (entry.title || 'code ' + (index + 1)) + ' up'} disabled={index === 0} onClick={() => moveEntry(entry, -1)}><ChevronUp size={14}/></button>
@@ -225,7 +238,7 @@ export function PhilosophyView({ model, updateModel }) {
         </div>
         <blockquote>{entry.quote}</blockquote>{entry.description && <p>{entry.description}</p>}{entry.author && <p className="philosophy-author">— {entry.author}</p>}
       </>}
-    </article>)}{adding && <PhilosophyEditor className="quote-card philosophy-editor-card" onCancel={() => setAdding(false)} onSave={draft => saveEntry(draft)}/>}</div>
+    </article>)}{adding && <PhilosophyEditor className="quote-card philosophy-editor-card" onCancel={() => { pendingId.current = null; setAdding(false); }} onSave={draft => saveEntry(draft)}/>}</div>
     {!entries.length && !adding && <div className="empty-state">Your personal code is empty. Add a principle or quote when you are ready.</div>}
     <section className="panel content-section"><div className="eyebrow">INSPIRATIONS</div><h2>Figures of resolve</h2><p>Daiki Aomine · Kiyotaka Ayanokoji · Alexander the Great · Julius Caesar</p>
       <div className="symbol-row"><span><MedicalMark/> Rod of Asclepius</span><span><Ouroboros/> Ouroboros</span><span><Laurel/> Laurel wreath</span></div>

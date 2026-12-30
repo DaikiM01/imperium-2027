@@ -12,17 +12,54 @@ export async function readResearch() {
   if (error) throw error;
   return (data || []).map(row => row.record);
 }
-export async function changeResearch({ put = [], remove = [] }) {
-  const owner = userId();
-  if (remove.length) {
-    const { error } = await supabase.from('imperium_research').delete().eq('user_id', owner).in('record_id', remove);
-    if (error) throw error;
-  }
-  if (put.length) {
-    const { error } = await supabase.from('imperium_research').upsert(put.map(record => ({ user_id: owner, record_id: record.id, record })), { onConflict: 'user_id,record_id' });
-    if (error) throw error;
+export class ResearchConflictError extends Error {
+  constructor() {
+    super('This research entry changed on another device. Your edit was not saved over the newer version. Reload the research section before editing again.');
+    this.name = 'ResearchConflictError';
+    this.code = 'RESEARCH_CONFLICT';
   }
 }
+async function assertResearchOwner(owner) {
+  if (getStorageUser() !== owner) throw new Error('The signed-in account changed before this research save completed. The other account was not modified.');
+  const { data, error } = await supabase.auth.getUser();
+  if (error || data?.user?.id !== owner) throw new Error('The signed-in account changed before this research save completed. Sign in again to continue.');
+}
+export async function changeResearch({ put = [], remove = [] }) {
+  const owner = userId();
+  await assertResearchOwner(owner);
+  const removedIds = remove.map(String);
+  const ids = [...new Set([...put.map(record => String(record.id)), ...removedIds])];
+  if (put.some(record => removedIds.includes(String(record.id)))) throw new Error('A research entry cannot be edited and deleted in the same save.');
+  let current = new Map();
+  if (ids.length) {
+    const { data, error } = await supabase.from('imperium_research').select('record_id,record').eq('user_id', owner).in('record_id', ids);
+    if (error) throw error;
+    current = new Map((data || []).map(row => [String(row.record_id), row.record]));
+  }
+  for (const id of removedIds) {
+    await assertResearchOwner(owner);
+    const previous = current.get(id);
+    if (previous === undefined) continue;
+    const { data, error } = await supabase.from('imperium_research').delete().eq('user_id', owner).eq('record_id', id).filter('record', 'eq', JSON.stringify(previous)).select('record_id').maybeSingle();
+    if (error) throw error;
+    if (!data?.record_id) throw new ResearchConflictError();
+  }
+  for (const record of put) {
+    await assertResearchOwner(owner);
+    const id = String(record.id);
+    const previous = current.get(id);
+    if (previous === undefined) {
+      const { error } = await supabase.from('imperium_research').insert({ user_id: owner, record_id: id, record });
+      if (error?.code === '23505') throw new ResearchConflictError();
+      if (error) throw error;
+    } else {
+      const { data, error } = await supabase.from('imperium_research').update({ record }).eq('user_id', owner).eq('record_id', id).filter('record', 'eq', JSON.stringify(previous)).select('record_id').maybeSingle();
+      if (error) throw error;
+      if (!data?.record_id) throw new ResearchConflictError();
+    }
+  }
+}
+
 export function researchBackup(records) { return { format: 'imperium-research', version: 1, records }; }
 export function parseResearchBackup(value) {
   const kinds = ['foundation', 'rules', 'sequence', 'observation', 'daily', 'version', 'academy', '369-case'];

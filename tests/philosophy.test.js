@@ -65,3 +65,11 @@ test('Philosophy view renders existing cards and discreet editing controls', () 
   assert.match(html, /aria-label="Edit code 1"/);
   assert.match(html, /aria-label="Move code 1 down"/);
 });
+
+test('Personal Code form waits for confirmed persistence and keeps failed saves retryable', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../src/Views.jsx', import.meta.url), 'utf8');
+  assert.match(source, /try\s*\{\s*await onSave\(draft\)/);
+  assert.match(source, /catch \(saveError\) \{ setError/);
+  assert.match(source, /await updateModel\(current =>/);
+  assert.match(source, /pendingId\.current/);
+});

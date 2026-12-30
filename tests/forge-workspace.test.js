@@ -7,7 +7,8 @@ import { createServer } from 'vite';
 import {
   FORGE_DAYS, copyForgeDay, createForgeWorkspace, finishForgeWorkout, forgePersonalRecord,
   fromKg, lbToKg, movePhysiqueImage, movePlanExercise, normalizeForgeWorkspace, startForgeWorkout,
-  toKg, updateWorkoutSet, upsertForgeJournal, upsertPhysiqueImage, upsertPlanExercise, upsertStrengthTarget,
+  removeStrengthTarget, renameStrengthTarget, toKg, updateWorkoutSet, upsertForgeJournal, upsertPhysiqueImage,
+  upsertPlanExercise, upsertStrengthTarget,
 } from '../src/forgeModel.js';
 
 let vite, Forge, navGroups, NavigationGroups, Nocturne;
@@ -88,6 +89,46 @@ test('strength edits preserve an existing tracker identifier when linked from an
   assert.equal(forge.strengthTargets[0].id, 'tracker-stable');
   assert.equal(forge.strengthTargets[0].name, 'Back squat');
   assert.equal(forge.strengthTargets[0].currentKg, 85);
+});
+
+test('renaming a strength tracker preserves IDs, routine links, completed sets and personal records', () => {
+  let forge = createForgeWorkspace();
+  forge = upsertPlanExercise(forge, 'monday', { id: 'exercise-stable', name: 'Back squat', workingWeightKg: 90 });
+  forge = upsertStrengthTarget(forge, { id: 'tracker-stable', exerciseId: 'exercise-stable', name: 'Back squat', currentKg: 90, targetKg: 120, incrementKg: 2.5, rangeMinKg: 20, rangeMaxKg: 180, notes: 'Keep form strict' });
+  const started = startForgeWorkout(forge, 'monday', '2027-01-12', 1000, 'session-stable');
+  const session = started.session, exercise = session.exercises[0], set = exercise.sets[0];
+  let complete = updateWorkoutSet(started.forge, session.id, exercise.id, set.id, { actualWeightKg: 95, actualReps: 5, completed: true });
+  complete = finishForgeWorkout(complete, session.id, 'completed', 2000);
+  const renamed = renameStrengthTarget(complete, 'tracker-stable', 'Barbell squat');
+  assert.equal(renamed.strengthTargets[0].id, 'tracker-stable');
+  assert.equal(renamed.strengthTargets[0].exerciseId, 'exercise-stable');
+  assert.equal(renamed.strengthTargets[0].name, 'Barbell squat');
+  assert.deepEqual(
+    [renamed.strengthTargets[0].currentKg, renamed.strengthTargets[0].targetKg, renamed.strengthTargets[0].incrementKg, renamed.strengthTargets[0].rangeMinKg, renamed.strengthTargets[0].rangeMaxKg, renamed.strengthTargets[0].notes],
+    [90, 120, 2.5, 20, 180, 'Keep form strict'],
+  );
+  assert.equal(renamed.weeklyPlan.monday.exercises[0].id, 'exercise-stable');
+  assert.equal(renamed.weeklyPlan.monday.exercises[0].name, 'Barbell squat');
+  assert.equal(renamed.sessions[0].exercises[0].name, 'Back squat');
+  assert.equal(renamed.sessions[0].exercises[0].exerciseId, 'exercise-stable');
+  assert.deepEqual(renamed.sessions[0].exercises[0].sets[0], complete.sessions[0].exercises[0].sets[0]);
+  assert.equal(forgePersonalRecord(renamed, 'exercise-stable').weightKg, 95);
+});
+
+test('removing a strength tracker only removes the target and keeps sessions and session-derived records', () => {
+  let forge = createForgeWorkspace();
+  forge = upsertPlanExercise(forge, 'friday', { id: 'deadlift-stable', name: 'Deadlift' });
+  forge = upsertStrengthTarget(forge, { id: 'deadlift-tracker', exerciseId: 'deadlift-stable', name: 'Deadlift' });
+  const started = startForgeWorkout(forge, 'friday', '2027-01-15', 1000, 'deadlift-session');
+  const exercise = started.session.exercises[0], set = exercise.sets[0];
+  let complete = updateWorkoutSet(started.forge, started.session.id, exercise.id, set.id, { actualWeightKg: 140, actualReps: 2, completed: true });
+  complete = finishForgeWorkout(complete, started.session.id, 'completed', 2000);
+  const removed = removeStrengthTarget(complete, 'deadlift-tracker');
+  assert.equal(removed.strengthTargets.length, 0);
+  assert.equal(removed.weeklyPlan.friday.exercises[0].id, 'deadlift-stable');
+  assert.deepEqual(removed.sessions, complete.sessions);
+  assert.equal(forgePersonalRecord(removed, 'deadlift-stable').weightKg, 140);
+  assert.deepEqual(removeStrengthTarget(removed, 'missing'), removed);
 });
 
 test('private vision items and reflections can be reordered and edited without replacing unrelated data', () => {
