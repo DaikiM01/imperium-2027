@@ -1,15 +1,19 @@
 /* Quote, command controls and save feedback share one sticky masthead. */
 .imperium .persistent-header {
+  --masthead-gutter: clamp(24px, 3.4vw, 66px);
+  box-sizing: border-box;
   position: sticky;
   top: env(safe-area-inset-top, 0px);
   z-index: 30;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  width: calc(100vw - 76px);
   min-width: 0;
-  margin: 0;
-  padding: 0 0 3px;
+  max-width: none;
+  margin: 0 0 0 calc(-1 * var(--masthead-gutter));
+  padding: 0 var(--masthead-gutter) 3px;
   border-bottom: 1px solid #30271b;
-  background: rgb(9 9 8 / 94%);
+  background: rgb(9 9 8 / 97%);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
@@ -93,6 +97,12 @@
 .workspace-save-detail { flex-basis:100%; color:#b5a894; overflow-wrap:anywhere; }
 
 @media (max-width:700px) {
+  .imperium .persistent-header {
+    --masthead-gutter: 15px;
+    width: calc(100% + 30px);
+    margin-left: -15px;
+    padding-inline: 15px;
+  }
   .imperium .main { padding-bottom:calc(150px + env(safe-area-inset-bottom)); }
   .imperium .persistent-header > .imperium-quote {
     min-height:34px;
@@ -168,6 +178,66 @@
   border-radius:7px;
   background:linear-gradient(140deg,#13110ed9,#080807f0);
 }
+.imperium .upload-control,
+.imperium .audio-import-picker,
+.imperium .voice-recording-actions .voice-replace {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid #75603a;
+  border-radius: 7px;
+  color: #e1ca8b !important;
+  background: linear-gradient(145deg, #211a10, #100f0c 72%);
+  box-shadow: inset 0 1px 0 #d6b66b12;
+  font-size: 11px;
+  line-height: 1.25;
+}
+.imperium .upload-control,
+.imperium .audio-import-picker { padding: 8px 12px; }
+.imperium .voice-recording-actions .voice-replace { padding-inline: 10px; }
+.imperium .upload-control:hover,
+.imperium .audio-import-picker:hover,
+.imperium .voice-recording-actions .voice-replace:hover {
+  border-color: #b39454;
+  color: #f0dca4 !important;
+  background: linear-gradient(145deg, #302315, #17120c 72%);
+  box-shadow: inset 0 1px 0 #e5c67820, 0 0 14px #c5a0591a;
+}
+.imperium .upload-control:active,
+.imperium .audio-import-picker:active,
+.imperium .voice-recording-actions .voice-replace:active {
+  border-color: #c5a059;
+  background: #17130c;
+}
+.imperium .upload-control:focus-within,
+.imperium .audio-import-picker:focus-within,
+.imperium .voice-recording-actions .voice-replace:focus-visible,
+.imperium .audio-import-flow button:focus-visible {
+  outline: 2px solid #c5a059;
+  outline-offset: 2px;
+}
+.imperium .upload-control:has(input:disabled),
+.imperium .audio-import-picker:has(input:disabled),
+.imperium .audio-import-flow button:disabled,
+.imperium .voice-recording-actions .voice-replace:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.imperium .audio-import-flow .outline-button,
+.imperium .audio-import-flow .gold-button {
+  min-height: 44px;
+  border-radius: 7px;
+}
+.imperium .audio-import-flow .outline-button {
+  border-color: #62502f;
+  color: #ddc98f;
+  background: #15120d;
+}
+.imperium .audio-import-flow .gold-button {
+  color: #18140c;
+  background: linear-gradient(135deg, #d3b56c, #ad8c4d);
+}
 .audio-import-picker {
   position:relative;
   display:inline-flex;
@@ -210,6 +280,9 @@
   .imperium .persistent-header .command-trigger,
   .imperium .persistent-header .small-icon { flex:none; }
   .imperium .persistent-header .command-trigger { margin-left:auto; }
+}
+@media (max-width:900px) and (min-width:701px) {
+  .imperium .persistent-header { --masthead-gutter: 24px; }
 }
 @media (max-width:430px) {
   .imperium .persistent-header .system-brand small { display:none; }
