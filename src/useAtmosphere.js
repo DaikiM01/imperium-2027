@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAudioFile } from './storage';
+import { getAudioFile, getStorageUser } from './storage';
 import { signedPrivateAudioUrl } from './privateAudioStorage';
 import { nextTrackId, nextUnplayedId, attemptPlayback, playlistForSection, playableIds } from './audioModel';
 import { playSteward, stopSteward, prepareSteward } from './stewardVoice';
@@ -38,12 +38,13 @@ export function useAtmosphere(config, section, ready) {
   }, []);
   const cancelFade = useCallback(() => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
   const urlFor = useCallback(async id => {
-    if (urls.current.has(id)) return urls.current.get(id);
+    const cacheKey = `${getStorageUser() || 'signed-out'}:${id}`;
+    if (urls.current.has(cacheKey)) return urls.current.get(cacheKey);
     let file = null;
     try { file = await getAudioFile(id); } catch {}
     if (file?.blob) {
       const url = URL.createObjectURL(file.blob);
-      urls.current.set(id, url);
+      urls.current.set(cacheKey, url);
       return url;
     }
     const track = latest.current.config.tracks.find(item => item.id === id);

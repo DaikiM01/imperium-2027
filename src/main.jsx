@@ -19,6 +19,7 @@ import { WorkspaceBackup } from './WorkspaceBackup.jsx';
 import { defaultAudio, localCalendarDay, normalizeAudio, playlistForSection, selectStewardRecording } from './audioModel';
 import { useAtmosphere } from './useAtmosphere';
 import { AtmosphereStudio, AudioDock, StewardEntry } from './AtmosphereStudio';
+import { AutomaticAudioSync } from './AudioSyncPanel.jsx';
 import { NavigationGroups, CommandRail, CommandBar, useCommandShortcut } from './Navigation';
 import { CommandDashboard } from './CommandDashboard';
 import { TradingConsole } from './TradingConsole';
@@ -95,6 +96,8 @@ function App({ onSignOut }) {
   const [zoneSection, setZoneSection] = useState('Trading journal');
   const [academyChapterJump, setAcademyChapterJump] = useState('');
   const writes = useRef(Promise.resolve());
+  const modelRef = useRef(model);
+  modelRef.current = model;
   const section = page === 'Trading zone' ? zoneSection : page;
   const greetingSessionKey = 'imperium-voice-played:' + (getStorageUser() || 'authenticated');
   const player = useAtmosphere(model.audio, section, ready);
@@ -110,6 +113,19 @@ function App({ onSignOut }) {
   useCommandShortcut(setCommandOpen);
   function updateAudio(updater) {
     setModel(m => ({ ...m, audio: typeof updater === 'function' ? updater(m.audio) : updater }));
+  }
+  async function persistAudio(updater) {
+    if (!ready) throw new Error('Wait for the authenticated workspace to finish loading before syncing audio.');
+    const current = modelRef.current;
+    const nextAudio = typeof updater === 'function' ? updater(current.audio) : updater;
+    const nextModel = { ...current, audio: nextAudio };
+    modelRef.current = nextModel;
+    setModel(nextModel);
+    const write = writes.current.catch(() => {}).then(() => writeWorkspace(nextModel));
+    writes.current = write;
+    await write;
+    setStorageError('');
+    return nextAudio;
   }
 
   useEffect(() => {
@@ -275,6 +291,7 @@ function App({ onSignOut }) {
   const boardPosition = type === 'board' && id ? model.board.findIndex(entry => entry.id === id) : -1;
   const content = { model, go, open, updateModel: change => setModel(change) };
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}>
+    <AutomaticAudioSync config={model.audio} persistAudio={persistAudio} ready={ready}/>
     <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
     <CommandRail items={navGroups} page={page} go={go} open={open} name={model.name} theme={personal.theme}/>
     <main className="main">
@@ -305,7 +322,7 @@ function App({ onSignOut }) {
         {page === 'The Library' && <LibraryView {...content} updateBook={(id, value) => setModel(m => ({ ...m, reading: { ...m.reading, [id]: value } }))}/>}
         {page === 'The Archetypes' && <ArchetypesView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open} updateModel={content.updateModel}/>}/>}
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}
-        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : 'Profiles'} config={model.audio} update={updateAudio} player={player}/>}
+        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player}/>}
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
           <button key={label} onClick={() => go(label)}><Icon size={18}/>{label}<ChevronRight size={15}/></button>)}
           <button onClick={() => go('Trading zone', 'lab')}><span>369</span>Research laboratory<ChevronRight size={15}/></button></div>}
