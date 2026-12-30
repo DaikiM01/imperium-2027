@@ -8,7 +8,7 @@ import { PersonalEmblem } from './PersonalExperience';
 import {
   FORGE_DAYS, FORGE_DEFAULT_QUOTE, copyForgeDay, createForgeWorkspace, finishForgeWorkout, forgePersonalRecord,
   fromKg, kgToLb, lbToKg, movePhysiqueImage, movePlanExercise, normalizeForgeWorkspace, removePhysiqueImage,
-  removePlanExercise, resumeForgeWorkout, startForgeWorkout, toKg, updateForgeDay, updateWorkoutSet,
+  removePlanExercise, removeStrengthTarget, renameStrengthTarget, resumeForgeWorkout, startForgeWorkout, toKg, updateForgeDay, updateWorkoutSet,
   upsertForgeJournal, upsertPhysiqueImage, upsertPlanExercise, upsertStrengthTarget,
 } from './forgeModel.js';
 
@@ -78,8 +78,12 @@ function SetEntry({ set, sessionId, exerciseId, unit, updateModel, startRest }) 
 
 function StrengthCard({ item, forge, unit, updateForge }) {
   const [slider, setSlider] = useState(() => fromKg(item.currentKg, unit) ?? 0);
+  const [nameEditing, setNameEditing] = useState(false);
+  const [nameDraft, setNameDraft] = useState(item.name);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const record = forgePersonalRecord(forge, item.exerciseId);
   useEffect(() => setSlider(fromKg(item.currentKg, unit) ?? 0), [item.currentKg, unit]);
+  useEffect(() => setNameDraft(item.name), [item.name]);
   const save = patch => updateForge(current => upsertStrengthTarget(current, { ...item, ...patch }));
   const increment = Number(item.incrementKg) > 0 ? Number(item.incrementKg) : 2.5;
   const currentInUnit = fromKg(item.currentKg, unit) ?? 0;
@@ -89,7 +93,19 @@ function StrengthCard({ item, forge, unit, updateForge }) {
   const progress = item.currentKg != null && item.targetKg > 0 ? Math.min(100, Math.max(0, item.currentKg / item.targetKg * 100)) : null;
   return <article className="forge-strength-card">
     <div className="forge-strength-head"><div><span className="forge-micro-label">STRENGTH ASCENSION</span><h3>{item.name}</h3></div>
+      <div className="forge-strength-actions">
+        <button type="button" className="forge-quiet-button" aria-label={`Edit ${item.name} strength tracker`} onClick={() => { setNameDraft(item.name); setNameEditing(value => !value); setConfirmDelete(false); }}><Pencil size={15}/></button>
+        {confirmDelete ? <><button type="button" className="forge-confirm-remove" onClick={() => updateForge(current => removeStrengthTarget(current, item.id))}>Confirm remove</button><button type="button" className="forge-quiet-button" aria-label={`Cancel removing ${item.name}`} onClick={() => setConfirmDelete(false)}><X size={15}/></button></> :
+          <button type="button" className="forge-quiet-button danger" aria-label={`Remove ${item.name} strength tracker`} onClick={() => { setConfirmDelete(true); setNameEditing(false); }}><Trash2 size={15}/></button>}
+      </div>
+    </div>
+    {nameEditing && <form className="forge-strength-name-edit" onSubmit={event => { event.preventDefault(); const nextName = nameDraft.trim(); if (!nextName) return; updateForge(current => renameStrengthTarget(current, item.id, nextName)); setNameEditing(false); }}>
+      <label className="forge-field">Exercise name<input autoComplete="off" maxLength="90" value={nameDraft} onChange={event => setNameDraft(event.target.value)}/></label>
+      <div><button type="submit" className="forge-save-name" disabled={!nameDraft.trim() || nameDraft.trim() === item.name}>Save name</button><button type="button" className="forge-quiet-button" onClick={() => { setNameDraft(item.name); setNameEditing(false); }}>Cancel</button></div>
+    </form>}
+    <div className="forge-strength-record">
       {record ? <span className="forge-pr"><Trophy size={14}/> PR · {weight(record.weightKg, unit)} · {localDate(record.date)}</span> : <small className="forge-muted">No completed workout data for a PR.</small>}
+      {confirmDelete && <small role="status">Removing this tracker keeps workout plans, sessions, recorded sets and history.</small>}
     </div>
     <div className="forge-strength-inputs">
       <WeightInput label="Current working weight" valueKg={item.currentKg} unit={unit} onCommit={valueKg => save({ currentKg: valueKg })}/>

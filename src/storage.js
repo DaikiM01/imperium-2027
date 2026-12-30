@@ -3,9 +3,23 @@ import { supabase } from './supabase.js';
 let activeUserId = null;
 export function setStorageUser(userId) { activeUserId = userId || null; }
 export function getStorageUser() { return activeUserId; }
-function requireUser() {
+function requireUser(expectedUserId) {
   if (!supabase || !activeUserId) throw new Error('Sign in to access your private IMPERIUM workspace.');
+  if (expectedUserId && activeUserId !== expectedUserId) {
+    const error = new Error('The signed-in account changed before this save could finish. The previous account was not modified.');
+    error.code = 'WORKSPACE_ACCOUNT_CHANGED';
+    throw error;
+  }
+  if (expectedUserId) return expectedUserId;
   return activeUserId;
+}
+async function verifyStorageSession(userId) {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || data?.user?.id !== userId) {
+    const changed = new Error('The signed-in account changed before this save could finish. The previous account was not modified.');
+    changed.code = 'WORKSPACE_ACCOUNT_CHANGED';
+    throw changed;
+  }
 }
 
 // Device-local audio blobs are namespaced by authenticated user. Personal workspace
@@ -38,21 +52,46 @@ export const getAudioFiles = () => audioFileOperation('readonly', store => store
 export const putAudioFile = file => audioFileOperation('readwrite', store => store.put(file));
 export const deleteAudioFile = id => audioFileOperation('readwrite', store => store.delete(id));
 
-export async function readWorkspace() {
-  const userId = requireUser();
-  const { data, error } = await supabase.from('imperium_workspaces').select('workspace').eq('user_id', userId).maybeSingle();
-  if (error) throw error;
-  return data?.workspace || null;
+export class WorkspaceConflictError extends Error {
+  constructor(message = 'This workspace changed on another device. Your local edits are still here, but were not saved over the newer version.') {
+    super(message);
+    this.name = 'WorkspaceConflictError';
+    this.code = 'WORKSPACE_CONFLICT';
+  }
 }
-export async function writeWorkspace(value) {
-  const userId = requireUser();
-  const { error } = await supabase.from('imperium_workspaces').upsert({ user_id: userId, workspace: value, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+
+export async function readWorkspaceSnapshot(expectedUserId) {
+  const userId = requireUser(expectedUserId);
+  await verifyStorageSession(userId);
+  const { data, error } = await supabase.from('imperium_workspaces').select('workspace,updated_at').eq('user_id', userId).maybeSingle();
   if (error) throw error;
+  return { workspace: data?.workspace || null, updatedAt: data?.updated_at || null };
 }
-export async function restoreWorkspace(workspace, records, audioFiles = []) {
-  const userId = requireUser();
-  const { error: workspaceError } = await supabase.from('imperium_workspaces').upsert({ user_id: userId, workspace, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-  if (workspaceError) throw workspaceError;
+export async function readWorkspace(expectedUserId) {
+  return (await readWorkspaceSnapshot(expectedUserId)).workspace;
+}
+export async function writeWorkspace(value, { userId: expectedUserId, expectedUpdatedAt } = {}) {
+  const userId = requireUser(expectedUserId);
+  await verifyStorageSession(userId);
+  let expected = expectedUpdatedAt;
+  if (expected === undefined) expected = (await readWorkspaceSnapshot(userId)).updatedAt;
+  const previousMs = expected ? Date.parse(expected) : 0;
+  const updatedAt = new Date(Math.max(Date.now(), Number.isFinite(previousMs) ? previousMs + 1 : 0)).toISOString();
+  const row = { user_id: userId, workspace: value, updated_at: updatedAt };
+  const query = expected === null
+    ? supabase.from('imperium_workspaces').insert(row)
+    : supabase.from('imperium_workspaces').update({ workspace: value, updated_at: updatedAt }).eq('user_id', userId).eq('updated_at', expected);
+  const { data, error } = await query.select('updated_at').maybeSingle();
+  if (error) {
+    if (error.code === '23505') throw new WorkspaceConflictError();
+    throw error;
+  }
+  if (!data?.updated_at) throw new WorkspaceConflictError();
+  return { updatedAt: data.updated_at };
+}
+export async function restoreWorkspace(workspace, records, audioFiles = [], { userId: expectedUserId, expectedUpdatedAt } = {}) {
+  const userId = requireUser(expectedUserId);
+  const revision = await writeWorkspace(workspace, { userId, expectedUpdatedAt });
   const { error: deleteError } = await supabase.from('imperium_research').delete().eq('user_id', userId);
   if (deleteError) throw deleteError;
   if (records.length) {
@@ -66,6 +105,7 @@ export async function restoreWorkspace(workspace, records, audioFiles = []) {
     tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error || new Error('Audio restore failed.'));
   });
   db.close();
+  return revision;
 }
 export function legacyData() {
   // Shared legacy browser data is intentionally not auto-imported into an account.

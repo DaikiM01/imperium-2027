@@ -7,7 +7,25 @@ export function Editor({ title, children, onClose, onSave, onDelete, initialPict
   const [picture, setPicture] = useState(initialPicture);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  async function save(event) {
+    event.preventDefault();
+    if (busy || saving) return;
+    setSaving(true);
+    setError('');
+    try { await onSave(Object.fromEntries(new FormData(event.currentTarget)), picture); }
+    catch (saveError) { setError(saveError?.message || 'Your changes could not be confirmed as saved. Retry or export the pending workspace copy.'); }
+    finally { setSaving(false); }
+  }
+  async function remove() {
+    if (!confirmDelete) { setConfirmDelete(true); return; }
+    if (saving) return;
+    setSaving(true); setError('');
+    try { await onDelete(); }
+    catch (saveError) { setError(saveError?.message || 'Deletion could not be confirmed. Retry or export the pending workspace copy.'); }
+    finally { setSaving(false); }
+  }
   async function choosePicture(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -16,19 +34,16 @@ export function Editor({ title, children, onClose, onSave, onDelete, initialPict
     catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
-  return <div className="dialog-backdrop" onMouseDown={onClose}>
+  return <div className="dialog-backdrop" onMouseDown={() => { if (!saving && !busy) onClose(); }}>
     <section className={'dialog ' + className} role="dialog" aria-modal="true" aria-label={title} onMouseDown={e => e.stopPropagation()}
-      onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
-      <div className="dialog-heading"><h2>{title}</h2><button className="small-icon" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
-      <form className="dialog-form" onSubmit={e => {
-        e.preventDefault();
-        if (!busy && !error) onSave(Object.fromEntries(new FormData(e.currentTarget)), picture);
-      }}>
+      onKeyDown={e => { if (e.key === 'Escape' && !saving && !busy) onClose(); }}>
+      <div className="dialog-heading"><h2>{title}</h2><button type="button" className="small-icon" onClick={onClose} aria-label="Close" disabled={saving || busy}><X size={18}/></button></div>
+      <form className="dialog-form" onSubmit={save}>
         {typeof children === 'function' ? children({ choosePicture, picture, setPicture, clearPicture: () => { setPicture(''); setError(''); } }) : children}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          {onDelete && <button type="button" className="danger-button" onClick={() => confirmDelete ? onDelete() : setConfirmDelete(true)}><Trash2 size={15}/> {confirmDelete ? 'Confirm delete' : 'Delete'}</button>}
-          <button type="submit" className="gold-button" disabled={busy}><Check size={16}/> {busy ? 'Processing…' : 'Save'}</button>
+          {onDelete && <button type="button" className="danger-button" onClick={remove} disabled={busy || saving}><Trash2 size={15}/> {confirmDelete ? 'Confirm delete' : 'Delete'}</button>}
+          <button type="submit" className="gold-button" disabled={busy || saving}><Check size={16}/> {saving ? 'Saving…' : busy ? 'Processing…' : 'Save'}</button>
         </div>
       </form>
     </section>

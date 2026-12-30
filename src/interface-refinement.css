@@ -1,0 +1,86 @@
+/* Keep the existing command header visible while the page scrolls. It remains in
+   normal document flow, so content keeps its layout and the header doesn't cover it. */
+.imperium .main > .topbar,
+.imperium .main:has(.dashboard-quote) > .topbar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 30;
+  background: rgb(9 9 8 / 94%);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.imperium .main:has(.dashboard-quote) > .topbar {
+  inset-inline: auto;
+  right: auto;
+  height: 58px;
+  border: 0;
+  border-bottom: 1px solid #30271b;
+}
+
+/* Nocturne's fixed immersive display intentionally covers all app chrome. */
+.night-display { z-index: 1200; }
+
+.forge-strength-actions { display:flex; align-items:center; justify-content:flex-end; gap:2px; flex:none; }
+.forge-strength-record { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:18px; }
+.forge-strength-record > small { color:#8f8674; font-size:9px; line-height:1.45; }
+.forge-confirm-remove,.forge-save-name {
+  min-height:44px;
+  padding:7px 10px;
+  border:1px solid #70473e;
+  border-radius:5px;
+  color:#d7a69a;
+  background:#1c100f;
+  font-size:10px;
+}
+.forge-save-name { border-color:#756039; color:#dfc684; background:#1b160c; }
+.forge-save-name:disabled { opacity:.45; }
+.forge-strength-name-edit { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px; padding:10px; border:1px solid #403522; border-radius:6px; background:#0a0908; }
+.forge-strength-name-edit > div { display:flex; align-items:center; gap:3px; }
+.forge-strength-name-edit .forge-quiet-button { min-height:44px; }
+.forge-strength-card button:focus-visible,.forge-strength-card input:focus-visible { outline:2px solid #bb9958; outline-offset:2px; }
+
+.workspace-save-status {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  flex-wrap:wrap;
+  gap:5px 8px;
+  min-height:22px;
+  margin:0 12px 4px;
+  color:#9b927f;
+  font-size:10px;
+  line-height:1.45;
+}
+.workspace-save-dot { width:6px; height:6px; flex:none; border-radius:50%; background:#81765f; }
+.workspace-save-status.saving { color:#cbb278; }
+.workspace-save-status.saving .workspace-save-dot { background:#c5a059; box-shadow:0 0 8px #c5a05980; }
+.workspace-save-status.saved .workspace-save-dot { background:#8c9b78; }
+.workspace-save-status.error,.workspace-save-status.conflict { justify-content:flex-start; color:#dbb69f; }
+.workspace-save-status.error .workspace-save-dot,.workspace-save-status.conflict .workspace-save-dot { background:#a8574e; }
+.workspace-save-status button { min-height:44px; padding:6px 10px; color:#dfc684; border:1px solid #5d4d2f; border-radius:5px; background:#15120d; }
+.workspace-save-detail { flex-basis:100%; color:#b5a894; overflow-wrap:anywhere; }
+
+@media (max-width:700px) {
+  .imperium .main > .topbar,
+  .imperium .main:has(.dashboard-quote) > .topbar {
+    top: env(safe-area-inset-top, 0px);
+  }
+  .imperium .main:has(.dashboard-quote) > .topbar { height:48px; }
+  /* Dialogs remain scrollable, while their controls stay easy to activate on touch screens. */
+  .imperium .dialog button,
+  .imperium [role="dialog"] button {
+    min-height:44px;
+  }
+  .workspace-save-status { margin-inline:6px; justify-content:flex-start; }
+  .forge-strength-head { display:flex; align-items:flex-start; }
+  .forge-strength-head > div:first-child { flex:1; min-width:0; }
+  .forge-strength-head h3 { font-size:clamp(16px,4.8vw,19px); }
+  .forge-strength-actions { gap:0; }
+  .forge-strength-name-edit { grid-template-columns:minmax(0,1fr); }
+  .forge-strength-name-edit > div { justify-content:flex-start; flex-wrap:wrap; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .imperium .main > .topbar { scroll-behavior:auto; }
+}
