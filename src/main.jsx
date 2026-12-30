@@ -372,15 +372,15 @@ function App({ onSignOut, userId }) {
     <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
     <CommandRail items={navGroups} page={page} go={go} open={open} name={model.name} theme={personal.theme}/>
     <main className="main">
+      <header className="persistent-header">
       <DashboardQuote/>
-      <header className="topbar"><button className="system-brand" onClick={() => go('Home')}><PersonalEmblem theme={personal.theme} size={25}/><span>IMPERIUM</span><small>PERSONAL OS</small></button>
+      <div className="topbar"><button className="system-brand" onClick={() => go('Home')}><PersonalEmblem theme={personal.theme} size={25}/><span>IMPERIUM</span><small>PERSONAL OS</small></button>
         <div className="system-location"><ChevronRight size={13}/><span>{page === 'Trading zone' && zoneSection === 'Infinite Sequence' ? 'Infinite Sequence' : page}</span></div>
         <button className="command-trigger" aria-label="Open command bar" onClick={() => setCommandOpen(true)}><Search size={16}/><span>Command bar</span><kbd>⌘ K</kbd></button>
         <div className="today"><span className="live-dot"/> {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}</div>
         <button className="small-icon" aria-label="Personalization" onClick={() => go('Personalization')}><SlidersHorizontal size={18}/></button>
         <button className="small-icon" aria-label="Workspace settings" onClick={() => open('settings')}><Settings size={18}/></button>
-        {ready && <RecoveryBoundary key={section} label="Atmosphere player" navigationLabel="Open Atmosphere" onNavigate={() => go('Atmosphere')}><AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go} moreOpen={more}/></RecoveryBoundary>}
-      </header>
+      </div>
       {ready && saveStatus !== 'loading' && <div className={'workspace-save-status ' + saveStatus} aria-live="polite">
         <span className="workspace-save-dot" aria-hidden="true"/>
         <span>{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'All changes saved' : saveStatus === 'conflict' ? 'Newer changes detected — this page has not overwritten them' : navigator.onLine === false ? 'Connection interrupted — changes pending' : 'Unable to save — changes pending'}</span>
@@ -388,6 +388,8 @@ function App({ onSignOut, userId }) {
         {saveStatus === 'conflict' && <button type="button" onClick={() => setBackupOpen(true)}>Export this copy</button>}
         {saveError && <span className="workspace-save-detail">{saveError}</span>}
       </div>}
+      </header>
+      {ready && <RecoveryBoundary label="Atmosphere player" navigationLabel="Open Atmosphere" onNavigate={() => go('Atmosphere')}><AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go} moreOpen={more}/></RecoveryBoundary>}
       {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
       {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <RecoveryBoundary key={page} label={page === 'Atmosphere' ? 'Atmosphere and playlists' : page} onNavigate={() => { setMore(false); go('Overview'); }}><div className="page-content page-enter">
         {page === 'Home' && <PersonalHome prefs={personal} model={model} go={go}/>}

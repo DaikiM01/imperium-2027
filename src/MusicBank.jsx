@@ -4,7 +4,8 @@ import { audioSections, assignSectionTrack, isPlayable, playlistForSection, supp
 import { getAudioFile, putAudioFile, deleteAudioFile } from './storage';
 import { privateAudioSyncEnabled, privateAudioUsage, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
 import { inspectAudio } from './audioWaveform';
-import { MEDIA_ACCEPT, prepareAudioImport } from './audioImport.js';
+import { MEDIA_ACCEPT } from './audioImport.js';
+import { AudioImportFlow } from './AudioImportFlow.jsx';
 import { newId } from './Editor';
 import { SectionHeading } from './Views';
 
@@ -47,6 +48,7 @@ export function MusicBank({ config, update, player, persistAudio = update }) {
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [tag, setTag] = useState('');
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false), [removeId, setRemoveId] = useState('');
   const [newLabel, setNewLabel] = useState(''), [newArtist, setNewArtist] = useState('');
+  const [pendingImport, setPendingImport] = useState(null);
   const [syncing, setSyncing] = useState(''), [syncProgress, setSyncProgress] = useState(0), [usage, setUsage] = useState(null);
   const tags = [...new Set(config.tracks.flatMap(t => t.tags || []))].sort();
   useEffect(() => {
@@ -59,49 +61,63 @@ export function MusicBank({ config, update, player, persistAudio = update }) {
     (filter === 'all' || filter === 'favorites' && t.favorite || filter === 'playable' && isPlayable(t) || filter === 'catalog' && !isPlayable(t)) &&
     (!tag || t.tags?.includes(tag)));
   const change = (id, fn) => update(c => ({ ...c, tracks: c.tracks.map(t => t.id === id ? fn(t) : t) }));
-  async function attach(file, id) {
-    if (!file) return;
+  async function attach(imported, id, reportStage) {
+    if (!imported || busy) return;
     setBusy(true); setMessage('');
+    const key = id || newId();
+    const priorLocal = id ? await getAudioFile(key).catch(() => null) : null;
+    const existing = config.tracks.find(track => track.id === key);
+    let localSaved = false;
     try {
-      const imported = await prepareAudioImport(file);
-      const key = id || newId();
-      const priorLocal = id ? await getAudioFile(key) : null;
+      reportStage?.('saving');
       if (player.track === key) player.stop();
       await putAudioFile({ id: key, blob: imported });
-      const details = await inspectAudio(imported);
-      const existing = config.tracks.find(track => track.id === key);
+      localSaved = true;
       try {
+        const details = await inspectAudio(imported);
         if (id) await persistAudio(current => ({ ...current, tracks: current.tracks.map(t => t.id === id ? { ...t, peaks: undefined, duration: undefined, ...details, hasFile: true,
-          cloudSyncedAt: t.storagePath ? t.cloudSyncedAt : null, syncStatus: 'local-only', syncError: '', localUpdatedAt: Date.now() } : t) }));
+          storagePath: '', previousStoragePath: t.storagePath || t.previousStoragePath || '', cloudSyncedAt: null, syncStatus: 'local-only', syncError: '', localUpdatedAt: Date.now() } : t) }));
         else await persistAudio(current => ({ ...current, tracks: [...current.tracks, { id: key, name: imported.name.replace(/\.[^.]+$/, ''), artist: '',
           hasFile: true, favorite: false, tags: [], links: [], volume: 100, syncStatus: 'local-only', localUpdatedAt: Date.now(), ...details }] }));
       } catch (error) {
         if (priorLocal?.blob) await putAudioFile(priorLocal).catch(() => {});
         else await deleteAudioFile(key).catch(() => {});
+        localSaved = false;
         throw error;
       }
-      if (privateAudioSyncEnabled) await syncToAccount({ id: key, storagePath: existing?.storagePath || '' });
-      else setMessage('Licensed audio saved on this device. Cloud synchronization remains locked until the direct Storage checks pass.');
-    } catch (error) { setMessage(error?.message || 'Could not save this audio file. Your previous track remains available.'); }
+      if (privateAudioSyncEnabled) {
+        const priorPath = existing?.storagePath || existing?.previousStoragePath || '';
+        return await syncToAccount({ id: key, storagePath: priorPath }, reportStage);
+      }
+      const local = { status: 'local', message: 'Audio is saved on this device. Private Audio Cloud synchronization is currently disabled.' };
+      setMessage(local.message); return local;
+    } catch (error) {
+      if (!localSaved && priorLocal?.blob) await putAudioFile(priorLocal).catch(() => {});
+      setMessage(error?.message || 'Could not save this audio file. Your previous track remains available.');
+      throw error;
+    }
     finally { setBusy(false); }
   }
-  async function syncToAccount(track) {
-    if (!privateAudioSyncEnabled) { setMessage('Cross-device audio sync is disabled until the private Storage migration and direct two-account tests pass. Your local file is unchanged.'); return; }
+  async function syncToAccount(track, reportStage) {
+    if (!privateAudioSyncEnabled) { const result = { status: 'local', message: 'Cross-device audio sync is disabled. The local file is unchanged.' }; setMessage(result.message); return result; }
     setSyncing(track.id); setMessage('');
     try {
+      reportStage?.('syncing');
       const local = await getAudioFile(track.id);
       if (!local?.blob) throw new Error('The local original is unavailable on this device.');
       const uploaded = await uploadPrivateAudio(local.blob, track.id, 'audio', { onProgress: setSyncProgress });
       await persistAudio(current => ({ ...current, tracks: current.tracks.map(item => item.id === track.id ? { ...item,
         storagePath: uploaded.path, cloudSyncedAt: uploaded.syncedAt, cloudSize: uploaded.size, cloudHash: uploaded.sha256,
-        syncStatus: 'cloud-synced', syncError: '' } : item) }));
+        previousStoragePath: '', syncStatus: 'cloud-synced', syncError: '' } : item) }));
       if (track.storagePath && track.storagePath !== uploaded.path) await removePrivateAudio(track.storagePath).catch(() => {});
       setMessage('Audio synchronized and verified in this account’s private cloud. The local original remains on this device.');
-      setUsage(await privateAudioUsage());
+      privateAudioUsage().then(setUsage).catch(() => {});
+      return { status: 'synced', message: 'Cloud upload and playback verification completed.' };
     } catch (error) {
       await Promise.resolve(persistAudio(current => ({ ...current, tracks: current.tracks.map(item => item.id === track.id ? { ...item,
         syncStatus: 'upload-failed', syncError: error.message || 'Private audio sync failed.' } : item) }))).catch(() => {});
       setMessage(error.message || 'Private audio sync failed. The local original remains available.');
+      return { status: 'local', message: error.message || 'The local file is saved, but Audio Cloud synchronization failed. Retry from the track controls.' };
     }
     finally { setSyncing(''); }
   }
@@ -123,8 +139,11 @@ export function MusicBank({ config, update, player, persistAudio = update }) {
     <SectionHeading eyebrow="PERSONAL MEDIA LIBRARY" title="Music bank"/>
     <p className="source-note">Catalog labels are preserved as supplied. Attach a licensed file to make a record playable. External links open separately.
       {privateAudioSyncEnabled ? usage ? ` New uploads sync automatically. Private account storage: ${usage.files} files · ${(usage.bytes / (1024 * 1024)).toFixed(1)} MiB.` : ' New uploads sync automatically. Checking private account storage…' : ' Cross-device sync is prepared but remains disabled until its Storage policies pass direct account-isolation tests.'}</p>
-    <label className="upload-control"><Upload size={16}/> Upload audio<input type="file" accept={MEDIA_ACCEPT} disabled={busy}
-      onChange={e => { const file = e.target.files[0]; e.target.value = ''; attach(file); }}/></label>
+    <label className="upload-control"><Upload size={16}/> Upload audio or video<input type="file" accept={MEDIA_ACCEPT} disabled={busy}
+      onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) setPendingImport({ file, id: '' }); }}/></label>
+    {pendingImport && <AudioImportFlow key={`${pendingImport.id || 'new'}:${pendingImport.file.name}:${pendingImport.file.lastModified}:${pendingImport.file.size}`}
+      initialFile={pendingImport.file} saveLabel={pendingImport.id ? 'Save replacement' : 'Save track'}
+      onSave={(file, controls) => attach(file, pendingImport.id || null, controls.setStage)} onCancel={() => setPendingImport(null)}/>}
     <form className="bank-add" onSubmit={e => {
       e.preventDefault();
       if (!newLabel.trim()) return;
@@ -165,8 +184,12 @@ export function MusicBank({ config, update, player, persistAudio = update }) {
         <TrackTags track={track} change={fn => change(track.id, fn)}/>
         <label className="studio-volume">Track volume<input type="range" min="0" max="100" value={track.volume ?? 100}
           onChange={e => { const volume = Number(e.target.value); change(track.id, t => ({ ...t, volume })); }}/><output>{track.volume ?? 100}%</output></label>
-        <label className="upload-control"><Upload size={15}/> {isPlayable(track) ? 'Replace audio file' : 'Attach licensed audio'}
-          <input type="file" accept={MEDIA_ACCEPT} disabled={busy} onChange={e => { const file = e.target.files[0]; e.target.value = ''; attach(file, track.id); }}/></label>
+        <button type="button" className="upload-control" disabled={busy} onClick={() => {
+          const picker = document.createElement('input');
+          picker.type = 'file'; picker.accept = MEDIA_ACCEPT;
+          picker.onchange = event => { const file = event.currentTarget.files?.[0]; if (file) setPendingImport({ file, id: track.id }); };
+          picker.click();
+        }}><Upload size={15}/> {isPlayable(track) ? 'Replace audio file' : 'Attach licensed audio'}</button>
         {isPlayable(track) && <Waveform track={track}/>}
         {(track.hasFile !== false || track.storagePath) && <div className="audio-track-sync">
           <span className={track.syncStatus === 'upload-failed' ? 'needs-attention' : ''}>{syncing === track.id ? `Synchronizing · ${syncProgress}%` : track.syncStatus === 'upload-failed' ? 'Upload needs attention' : track.storagePath && (track.cloudSyncedAt || track.cloudVerifiedAt) && track.syncStatus !== 'local-only' ? 'Cloud synchronized' : privateAudioSyncEnabled && isPlayable(track) ? 'Pending cloud sync' : 'Local only'}</span>
