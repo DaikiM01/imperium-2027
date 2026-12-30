@@ -1,5 +1,5 @@
 import { attemptPlayback, greetingFor, greetings } from './audioModel.js';
-import { getAudioFile } from './storage.js';
+import { getAudioFile, getStorageUser } from './storage.js';
 import { signedPrivateAudioUrl } from './privateAudioStorage.js';
 
 // Recordings must be original or licensed. Device voices are explicitly selected previews.
@@ -8,27 +8,24 @@ export const stewardProfiles = {
   feminine: { label: 'Feminine · warm', recordings: {} },
 };
 const recordingUrls = new Map();
-const cloudRecordingUrls = new Map();
 let recording = null;
 let currentComplete = () => {};
+let playbackGeneration = 0;
 export function prepareSteward(ids, cloudPaths = {}) {
   let active = true;
   const owned = [];
+  const owner = getStorageUser() || 'signed-out';
   const localIds = Array.isArray(ids) ? ids : Object.values(ids || {}).flat();
-  const paths = Array.isArray(cloudPaths) ? cloudPaths : Object.values(cloudPaths || {}).flat();
   for (const id of new Set(localIds.filter(Boolean))) {
     getAudioFile(id).then(file => {
       if (!active || !file?.blob) return;
       const url = URL.createObjectURL(file.blob);
-      recordingUrls.set(id, url); owned.push([recordingUrls, id, url]);
+      const key = `${owner}:${id}`;
+      recordingUrls.set(key, url); owned.push([recordingUrls, key, url]);
     }).catch(() => {});
   }
-  for (const path of new Set(paths.filter(Boolean))) {
-    signedPrivateAudioUrl(path).then(url => {
-      if (!active) return;
-      cloudRecordingUrls.set(path, url); owned.push([cloudRecordingUrls, path, url]);
-    }).catch(() => {});
-  }
+  // Signed URLs are intentionally not cached here. They are short-lived and
+  // are created on the user's playback gesture in playSteward instead.
   return () => {
     active = false;
     for (const [map, key, url] of owned) {
@@ -38,6 +35,7 @@ export function prepareSteward(ids, cloudPaths = {}) {
   };
 }
 export function stopSteward() {
+  playbackGeneration++;
   if (recording) { recording.pause(); recording = null; }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   const complete = currentComplete; currentComplete = () => {}; complete();
@@ -47,6 +45,7 @@ export function hasStewardRecording(profile, context = 'welcome') {
 }
 export function playSteward(config, context, volume, onError, lifecycle = {}, selection = {}) {
   stopSteward();
+  const generation = playbackGeneration;
   lifecycle.onStart?.();
   let finished = false;
   const finish = () => { if (finished) return; finished = true; if (currentComplete === finish) currentComplete = () => {}; lifecycle.onEnd?.(); };
@@ -55,14 +54,26 @@ export function playSteward(config, context, volume, onError, lifecycle = {}, se
   const lineKey = Object.entries(greetings).find(([, text]) => text === line)?.[0] || 'welcome';
   const selected = selection.recordingId && (config.bank?.[config.profile] || []).find(item => item.id === selection.recordingId || item.audioId === selection.recordingId);
   const id = selected?.audioId || (lineKey === 'welcome' ? config.recordings?.[config.profile] : '');
-  const cloudPath = selected?.cloudPath || (lineKey === 'welcome' ? config.cloudRecordings?.[config.profile] : '');
-  const source = (id && recordingUrls.get(id)) || (cloudPath && cloudRecordingUrls.get(cloudPath)) || stewardProfiles[config.profile]?.recordings[lineKey];
-  if (source) {
-    recording = new Audio(source);
+  const legacyBankEntry = id && (config.bank?.[config.profile] || []).find(item => item.audioId === id);
+  const cloudPath = selected?.cloudPath || selected?.previousCloudPath || legacyBankEntry?.cloudPath || legacyBankEntry?.previousCloudPath || (lineKey === 'welcome' ? config.cloudRecordings?.[config.profile] : '');
+  const source = (id && recordingUrls.get(`${getStorageUser() || 'signed-out'}:${id}`)) || stewardProfiles[config.profile]?.recordings[lineKey];
+  const startRecording = url => {
+    if (generation !== playbackGeneration) return;
+    recording = new Audio(url || source);
     recording.volume = Math.max(0, Math.min(1, volume * config.volume / 100));
     recording.playbackRate = config.rate;
     recording.onended = finish; recording.onerror = finish;
     attemptPlayback(recording).then(result => { if (result !== 'playing') { onError('Voice playback was blocked. Try Replay.'); finish(); } });
+  };
+  if (source) {
+    startRecording(source);
+    return true;
+  }
+  if (cloudPath) {
+    signedPrivateAudioUrl(cloudPath).then(startRecording).catch(error => {
+      if (generation !== playbackGeneration) return;
+      onError(error?.message || 'The private recording could not be opened. Try Replay.'); finish();
+    });
     return true;
   }
   if ((id || cloudPath) && !config.deviceVoices?.[config.profile]) { onError('The selected recording is unavailable or still loading. Try Replay.'); finish(); return false; }

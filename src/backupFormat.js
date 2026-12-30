@@ -1,7 +1,30 @@
 import { parseResearchBackup, researchBackup } from './researchStore.js';
 
-export function workspaceBackup(workspace, records, audioFiles = []) {
-  return { format: 'imperium-workspace', version: 1, workspace, research: researchBackup(records), audioFiles };
+export function workspaceBackup(workspace, records, audioFiles = [], ownerId = '') {
+  return { format: 'imperium-workspace', version: 1, ownerId: ownerId || '', workspace, research: researchBackup(records), audioFiles };
+}
+
+export function collectCloudAudioReferences(workspace = {}) {
+  const refs = [];
+  for (const track of Array.isArray(workspace.audio?.tracks) ? workspace.audio.tracks : []) {
+    if (track?.id && track.storagePath && track.cloudSyncedAt) refs.push({ id: String(track.id), path: String(track.storagePath), category: 'audio' });
+  }
+  const voice = workspace.audio?.voice || {};
+  for (const profile of ['masculine', 'feminine']) {
+    for (const entry of Array.isArray(voice.bank?.[profile]) ? voice.bank[profile] : []) {
+      const path = entry?.cloudPath || entry?.previousCloudPath;
+      if (entry?.audioId && path) refs.push({ id: String(entry.audioId), path: String(path), category: 'voice' });
+    }
+    const id = voice.recordings?.[profile], path = voice.cloudRecordings?.[profile];
+    if (id && path) refs.push({ id: String(id), path: String(path), category: 'voice' });
+  }
+  for (const item of Array.isArray(workspace.audio?.privateAudioFiles) ? workspace.audio.privateAudioFiles : []) {
+    const id = item?.audioId || item?.id, path = item?.storagePath || item?.cloudPath;
+    if (id && path && item.cloudSyncedAt) refs.push({ id: String(id), path: String(path), category: String(item.category || 'custom') });
+  }
+  const unique = new Map();
+  for (const item of refs) unique.set(item.id, item);
+  return [...unique.values()];
 }
 
 export function parseWorkspaceBackup(value) {
@@ -23,7 +46,7 @@ export function parseWorkspaceBackup(value) {
     const bytes = Uint8Array.from(atob(file.data), c => c.charCodeAt(0));
     return { id: file.id, blob: new Blob([bytes], { type: file.type }) };
   });
-  return { workspace: w, records: parseResearchBackup(value.research), audioFiles };
+  return { workspace: w, records: parseResearchBackup(value.research), audioFiles, ownerId: typeof value.ownerId === 'string' ? value.ownerId : '' };
 }
 
 async function encodeAudio(file) {
@@ -32,9 +55,9 @@ async function encodeAudio(file) {
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return { id: file.id, type: file.blob.type, data: btoa(binary) };
 }
-export async function downloadWorkspaceBackup(workspace, records, date, files = []) {
+export async function downloadWorkspaceBackup(workspace, records, date, files = [], ownerId = '') {
   const audioFiles = await Promise.all(files.map(encodeAudio));
-  const blob = new Blob([JSON.stringify(workspaceBackup(workspace, records, audioFiles))], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(workspaceBackup(workspace, records, audioFiles, ownerId))], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

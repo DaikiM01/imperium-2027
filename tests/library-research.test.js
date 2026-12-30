@@ -55,7 +55,7 @@ test('workspace backup round trips local data and research together', () => {
   const workspace = { habits: [], trades: [], journal: [], board: [], milestones: [], goals: {}, history: {}, reviews: {}, reading: {} };
   const records = [{ id: 'seq', kind: 'sequence', data: { body: '$x$' } }];
   const encoded = JSON.parse(JSON.stringify(workspaceBackup(workspace, records)));
-  assert.deepEqual(parseWorkspaceBackup(encoded), { workspace, records, audioFiles: [] });
+  assert.deepEqual(parseWorkspaceBackup(encoded), { workspace, records, audioFiles: [], ownerId: '' });
   assert.throws(() => parseWorkspaceBackup({ ...encoded, workspace: {} }));
   assert.throws(() => parseWorkspaceBackup({ ...encoded, research: {} }));
 });

@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { collectCloudAudioReferences, workspaceBackup } from '../src/backupFormat.js';
+
+test('workspace audio backup inventory includes cloud-only music, voice and future categories without duplicate IDs', () => {
+  const workspace = { audio: {
+    tracks: [{ id: 'music-1', storagePath: 'owner/audio/music-1-hash.mp3', cloudSyncedAt: 'now' }, { id: 'local-only', storagePath: '', cloudSyncedAt: '' }],
+    voice: {
+      bank: { masculine: [{ id: 'voice-entry', audioId: 'voice-1', cloudPath: 'owner/voice/voice-1-hash.m4a' }], feminine: [] },
+      recordings: { masculine: 'voice-1' }, cloudRecordings: { masculine: 'owner/voice/voice-1-hash.m4a' },
+    },
+    privateAudioFiles: [{ id: 'effect-1', audioId: 'effect-1', category: 'achievement', storagePath: 'owner/achievement/effect-1-hash.wav', cloudSyncedAt: 'now' }],
+  } };
+  const refs = collectCloudAudioReferences(workspace);
+  assert.deepEqual(refs.map(item => item.id).sort(), ['effect-1', 'music-1', 'voice-1']);
+  assert.ok(refs.some(item => item.category === 'achievement'));
+  assert.equal(workspaceBackup(workspace, [], [], 'account-uuid').ownerId, 'account-uuid');
+});

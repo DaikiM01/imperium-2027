@@ -6,7 +6,7 @@ values (
   'imperium-private-audio',
   false,
   52428800,
-  array['audio/aac','audio/flac','audio/mp4','audio/mpeg','audio/ogg','audio/wav','audio/webm','audio/x-flac','audio/x-m4a','audio/x-wav']
+  array['audio/aac','audio/flac','audio/m4a','audio/mp3','audio/mp4','audio/mpeg','audio/ogg','audio/wav','audio/webm','audio/x-flac','audio/x-m4a','audio/x-wav']
 )
 on conflict (id) do update set
   name = excluded.name,
