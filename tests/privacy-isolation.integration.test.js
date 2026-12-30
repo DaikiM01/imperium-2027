@@ -47,6 +47,18 @@ test('direct Supabase requests enforce account isolation for workspace and resea
     assert.ok(ownWorkspace.data,'Sign in to both test accounts in IMPERIUM first so each has a workspace row.');
     originalWorkspace=ownWorkspace.data;
 
+    // Exercise the newly added account-backed Forge workspace field against the
+    // same parent row protected by workspace RLS. The disposable B row is
+    // restored byte-for-byte in finally below.
+    const forgeProbe=`forge-isolation-${token}`;
+    const forgeWorkspace={...originalWorkspace.workspace,forge:{...(originalWorkspace.workspace?.forge||{}),probe:forgeProbe}};
+    const saveForgeProbe=await accountB.from('imperium_workspaces').update({workspace:forgeWorkspace}).eq('user_id',userB).select('workspace').maybeSingle();
+    assert.ifError(saveForgeProbe.error);
+    assert.equal(saveForgeProbe.data?.workspace?.forge?.probe,forgeProbe,'Account B must be able to save its own Forge data in its private workspace.');
+    const readForgeOwn=await accountB.from('imperium_workspaces').select('workspace').eq('user_id',userB).maybeSingle();
+    assert.ifError(readForgeOwn.error);
+    assert.equal(readForgeOwn.data?.workspace?.forge?.probe,forgeProbe,'Account B must read its own Forge data.');
+
     const ownA=await accountA.from('imperium_research').insert({user_id:userA,record_id:recordA,record:{probe:token,owner:'A'}});
     assert.ifError(ownA.error);
     const ownB=await accountB.from('imperium_research').insert({user_id:userB,record_id:recordB,record:{probe:token,owner:'B'}});
@@ -79,12 +91,15 @@ test('direct Supabase requests enforce account isolation for workspace and resea
     const crossWorkspace=await accountA.from('imperium_workspaces').select('user_id').eq('user_id',userB).maybeSingle();
     assert.ifError(crossWorkspace.error);
     assert.equal(crossWorkspace.data,null,'Account A must not read account B workspace through a direct table request.');
-    const workspaceUpdate=await accountA.from('imperium_workspaces').update({workspace:originalWorkspace.workspace,updated_at:originalWorkspace.updated_at}).eq('user_id',userB).select('user_id');
+    const workspaceUpdate=await accountA.from('imperium_workspaces').update({workspace:{...forgeWorkspace,forge:{probe:`tampered-${token}`}},updated_at:originalWorkspace.updated_at}).eq('user_id',userB).select('user_id');
     assert.ifError(workspaceUpdate.error);
     assert.equal(workspaceUpdate.data?.length||0,0,'Account A must not update account B workspace.');
     const workspaceDelete=await accountA.from('imperium_workspaces').delete().eq('user_id',userB).select('user_id');
     assert.ifError(workspaceDelete.error);
     assert.equal(workspaceDelete.data?.length||0,0,'Account A must not delete account B workspace.');
+    const verifyForgeAfterAttack=await accountB.from('imperium_workspaces').select('workspace').eq('user_id',userB).maybeSingle();
+    assert.ifError(verifyForgeAfterAttack.error);
+    assert.equal(verifyForgeAfterAttack.data?.workspace?.forge?.probe,forgeProbe,'A cross-account Forge mutation must leave account B data unchanged.');
 
     const anonymous=client();
     const anonymousRead=await anonymous.from('imperium_research').select('record_id').eq('record_id',recordB);

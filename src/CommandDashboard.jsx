@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, GraduationCap, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen } from 'lucide-react';
+import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, GraduationCap, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen, Dumbbell } from 'lucide-react';
 import { pillars, quotes, dayKey, streak, goalProgress, formatMoney } from './data';
 import { pillarIcons } from './Views';
 import { PhoenixMark } from './PersonalExperience';
@@ -142,6 +142,7 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
       <button onClick={() => go('Personal journal')}><NotebookPen size={17}/> Journal</button>
       <button onClick={() => go('Goal pillars')}><Target size={17}/> Goals</button>
     </section>
+    <button type="button" className="mobile-forge-link" onClick={() => go('The Forge')}><Dumbbell size={16}/><span>THE FORGE <small>Physical ascension</small></span><ArrowUpRight size={15}/></button>
     <section className="telemetry-section">
       <div className="command-section-title"><div className="system-kicker"><span/> FINANCIAL TELEMETRY</div><span>Recorded values · USD</span></div>
       <div className="telemetry-grid">{metrics.map(({label, goal, Icon}) => <button className="telemetry-cell" key={label}

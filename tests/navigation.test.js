@@ -26,3 +26,9 @@ test('mobile More navigation exposes goals and expandable sections outside the b
     assert.ok(!html.includes(`>${label}</span>`), `${label} should remain in the mobile bottom navigation`);
   }
 });
+
+test('Forge and standalone Nocturne are in the requested navigation positions', () => {
+  const labels = navGroups.map(([label]) => label);
+  assert.deepEqual(labels.slice(0, 7), ['Overview','Goal pillars','Habits','The Forge','Trading zone','Personal journal','Nocturne']);
+  assert.equal(labels[7], 'Reviews');
+});

@@ -44,3 +44,14 @@ test('invalid playlist collections and track ID fields normalize without losing 
   assert.deepEqual(malformed.tracks.find(item => item.id === 'legacy-track').tags, []);
   assert.doesNotThrow(() => renderPlaylist(malformed));
 });
+
+test('Atmosphere keeps a discreet Nocturne shortcut without rendering the full night workspace twice', () => {
+  const html = renderToStaticMarkup(React.createElement(AtmosphereStudio, {
+    config: defaultAudio(), update() {}, persistAudio: async () => {}, initialTab: 'Profiles',
+    onOpenNocturne() {}, personal: { theme: 'phoenix' }, player: { track: '', playlist: '', playing: false, notice: '' },
+  }));
+  assert.match(html, /class="nocturne-shortcut"/);
+  assert.match(html, /The Sovereign/);
+  assert.doesNotMatch(html, /class="nocturne-page/);
+  assert.doesNotMatch(html, />Nocturne<\/button>/);
+});

@@ -7,7 +7,7 @@ function Volume({ value, onChange }) {
   return <label className="nocturne-volume"><span><Volume2 size={15}/> Night volume</span><input type="range" min="0" max="100" value={value} onChange={event => onChange(Number(event.target.value))}/><output>{value}%</output></label>;
 }
 
-export function Nocturne({ config, update, player, theme = 'chosen', identity = 'The Chosen One', onOpenPlaylists }) {
+export function Nocturne({ config, update, player, theme = 'chosen', identity = 'The Chosen One', onOpenPlaylists, standalone = false }) {
   const prefs = config.nocturne || {};
   const tracks = Array.isArray(config.tracks) ? config.tracks : [];
   const playlists = Array.isArray(config.playlists) ? config.playlists : [];
@@ -28,7 +28,7 @@ export function Nocturne({ config, update, player, theme = 'chosen', identity = 
     const started = player.beginNightSession();
     if (!started) patch({ sessionActive: false, activeUntil: null });
   };
-  return <section className="nocturne-page">
+  return <section className={'nocturne-page ' + (standalone ? 'nocturne-standalone' : '')}>
     <article className="nocturne-hero">
       <div className="nocturne-ring nocturne-ring-one"/><div className="nocturne-ring nocturne-ring-two"/>
       <div className="nocturne-stars" aria-hidden="true">·　　✦　　　　　·　　　✧　　　·</div>

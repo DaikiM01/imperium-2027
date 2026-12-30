@@ -3,7 +3,7 @@ import {
   ArrowUpRight, Plus, Pencil, Check, Flame, Coins, Landmark, Heart, Activity,
   Brain, BookOpen, Wallet, ChartNoAxesCombined, CalendarDays, Trophy, Image,
   ScrollText, Compass, Quote, Library, FlaskConical, Users, AudioLines,
-  ChevronUp, ChevronDown, Trash2,
+  ChevronUp, ChevronDown, Trash2, Dumbbell, Moon,
 } from 'lucide-react';
 import { pillars, quotes, dayKey, streak, goalProgress, formatMoney, periodKey } from './data';
 import { ImperialArt, Laurel, MedicalMark, Ouroboros } from './ImperialArt';
@@ -17,7 +17,7 @@ export const pillarIcons = {
 };
 export const navGroups = [
   ['Overview', Compass], ['Goal pillars', Laurel], ['Habits', Activity],
-  ['Trading zone', ChartNoAxesCombined], ['Personal journal', BookOpen],
+  ['The Forge', Dumbbell], ['Trading zone', ChartNoAxesCombined], ['Personal journal', BookOpen], ['Nocturne', Moon],
   ['Reviews', CalendarDays], ['Vision board', Image], ['Achievements', Trophy], ['Philosophy', ScrollText],
   ['The Library', Library], ['The Archetypes', Users], ['The Mind of Tesla', FlaskConical], ['Atmosphere', AudioLines],
 ];
