@@ -19,6 +19,7 @@ import { WorkspaceBackup } from './WorkspaceBackup.jsx';
 import { defaultAudio, localCalendarDay, normalizeAudio, playlistForSection, selectStewardRecording } from './audioModel';
 import { useAtmosphere } from './useAtmosphere';
 import { AtmosphereStudio, AudioDock, StewardEntry } from './AtmosphereStudio';
+import { NightDisplay } from './Nocturne';
 import { AutomaticAudioSync } from './AudioSyncPanel.jsx';
 import { NavigationGroups, CommandRail, CommandBar, useCommandShortcut } from './Navigation';
 import { CommandDashboard } from './CommandDashboard';
@@ -100,7 +101,7 @@ function App({ onSignOut }) {
   modelRef.current = model;
   const section = page === 'Trading zone' ? zoneSection : page;
   const greetingSessionKey = 'imperium-voice-played:' + (getStorageUser() || 'authenticated');
-  const player = useAtmosphere(model.audio, section, ready);
+  const player = useAtmosphere(model.audio, section, ready, updateAudio);
   const reduced = systemReduced || !!model.appearance?.reducedEffects;
   const personal = normalizePersonalization(model.personalization);
   const updatePersonal = fn => setModel(m => ({...m, personalization:fn(normalizePersonalization(m.personalization))}));
@@ -263,7 +264,7 @@ function App({ onSignOut }) {
         if (played) { try { sessionStorage.setItem(greetingSessionKey, 'yes'); } catch {} }
       } else if (selection.remember) updateAudio(current => ({ ...current, voice: { ...current.voice, profile } }));
       const list = playlistForSection(model.audio, 'Overview');
-      if (music && !selection.silent && list) player.play(list.id, null, true);
+      if (music && !selection.silent && list) player.play(list.id, null, true, { allowSectionSwitch: true });
     }
     try { sessionStorage.setItem('imperium-entered', 'yes'); } catch {}
     if (!activate || reduced || !model.audio.voice.intro) { setEntryOpen(false); return; }
@@ -322,7 +323,7 @@ function App({ onSignOut }) {
         {page === 'The Library' && <LibraryView {...content} updateBook={(id, value) => setModel(m => ({ ...m, reading: { ...m.reading, [id]: value } }))}/>}
         {page === 'The Archetypes' && <ArchetypesView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open} updateModel={content.updateModel}/>}/>}
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}
-        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player}/>}
+        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'nocturne' ? 'Nocturne' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal}/>}
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
           <button key={label} onClick={() => go(label)}><Icon size={18}/>{label}<ChevronRight size={15}/></button>)}
           <button onClick={() => go('Trading zone', 'lab')}><span>369</span>Research laboratory<ChevronRight size={15}/></button></div>}
@@ -345,6 +346,8 @@ function App({ onSignOut }) {
     {commandOpen && <CommandBar items={navGroups} go={go} onClose={() => setCommandOpen(false)}/>}
     {entryOpen && <StewardEntry config={model.audio} theme={personal.theme} emblem={<PersonalEmblem theme={personal.theme} size={64}/>} reduced={reduced} entering={entering} voicePlaying={player.voicePlaying} onStopVoice={player.stopVoice}
       onEnter={(music, selection) => finishEntry(true, music, selection)} onSkip={() => finishEntry(false)}/>}
+    <NightDisplay config={model.audio} player={player} theme={personal.theme} name={model.name}
+      onExitDisplay={() => updateAudio(current => ({ ...current, nocturne: { ...current.nocturne, display: 'none' } }))}/>
     {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} onClose={() => setEditor(null)} onSave={save}
       onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
       {pictureProps => <>

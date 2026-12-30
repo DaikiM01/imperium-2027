@@ -94,6 +94,10 @@ export function defaultAudio() {
     volume: 60, musicVolume: 100, effectsVolume: 75, muted: false, silent: false,
     autoSwitch: false, shuffle: false, repeat: 'off', crossfade: true,
     navigationEffects: false, achievementEffects: false, navigationTrack: '', achievementTrack: '',
+    nocturne: { source: 'playlist', playlistId: 'vault-night', trackIds: [], volume: 24,
+      shuffle: false, repeat: 'all', durationMinutes: 60, fadeEnabled: true, fadeSeconds: 30,
+      display: 'none', keepAwake: false, allNight: false, sessionActive: false, activeUntil: null,
+      lastSessionStatus: '', lastSessionEndedAt: null },
     voice: { enabled: false, volume: 65, rate: .92, greeting: 'welcome', intro: false,
       profile: 'masculine', deviceVoices: { masculine: '', feminine: '' }, frequency: 'session', milestones: false, weekly: false,
       trigger: 'entry', recordings: { masculine: '', feminine: '' }, cloudRecordings: { masculine: '', feminine: '' },
@@ -276,6 +280,9 @@ export function normalizeAudio(value) {
   const inputBank = isRecord(inputVoice.bank) ? inputVoice.bank : {};
   const profilePlaylists = isRecord(source.profilePlaylists) ? source.profilePlaylists : {};
   const sectionPlaylists = isRecord(source.sectionPlaylists) ? source.sectionPlaylists : {};
+  const inputNocturne = isRecord(source.nocturne) ? source.nocturne : {};
+  const nocturneMinutes = Number(inputNocturne.durationMinutes);
+  const nocturneFadeSeconds = Number(inputNocturne.fadeSeconds);
   return { ...base, ...source, voice: { ...base.voice, ...inputVoice,
     deviceVoices: { ...base.voice.deviceVoices, ...inputDeviceVoices },
     recordings: { ...base.voice.recordings, ...inputRecordings },
@@ -286,7 +293,24 @@ export function normalizeAudio(value) {
     timeGreetings: { ...base.voice.timeGreetings, ...inputTimeGreetings } },
     catalogVersion: 1, tracks, playlists,
     profilePlaylists: { ...base.profilePlaylists, ...profilePlaylists },
-    sectionPlaylists: { ...base.sectionPlaylists, ...sectionPlaylists } };
+    sectionPlaylists: { ...base.sectionPlaylists, ...sectionPlaylists },
+    nocturne: { ...base.nocturne, ...inputNocturne,
+      source: ['playlist','selected','favorites'].includes(inputNocturne.source) ? inputNocturne.source : base.nocturne.source,
+      playlistId: typeof inputNocturne.playlistId === 'string' ? inputNocturne.playlistId : base.nocturne.playlistId,
+      trackIds: Array.isArray(inputNocturne.trackIds) ? [...new Set(inputNocturne.trackIds.filter(id => typeof id === 'string'))] : [],
+      volume: Number.isFinite(Number(inputNocturne.volume)) ? Math.max(0, Math.min(100, Number(inputNocturne.volume))) : base.nocturne.volume,
+      shuffle: Boolean(inputNocturne.shuffle),
+      repeat: ['off','one','all'].includes(inputNocturne.repeat) ? inputNocturne.repeat : base.nocturne.repeat,
+      durationMinutes: Number.isFinite(nocturneMinutes) ? Math.max(1, Math.min(720, nocturneMinutes)) : base.nocturne.durationMinutes,
+      fadeEnabled: inputNocturne.fadeEnabled !== false,
+      fadeSeconds: Number.isFinite(nocturneFadeSeconds) ? Math.max(0, Math.min(600, nocturneFadeSeconds)) : base.nocturne.fadeSeconds,
+      display: ['none','celestial','blackout'].includes(inputNocturne.display) ? inputNocturne.display : base.nocturne.display,
+      keepAwake: Boolean(inputNocturne.keepAwake),
+      allNight: Boolean(inputNocturne.allNight),
+      sessionActive: Boolean(inputNocturne.sessionActive),
+      activeUntil: Number.isFinite(Number(inputNocturne.activeUntil)) && Number(inputNocturne.activeUntil) > 0 ? Number(inputNocturne.activeUntil) : null,
+      lastSessionStatus: ['completed','ended','active'].includes(inputNocturne.lastSessionStatus) ? inputNocturne.lastSessionStatus : '',
+      lastSessionEndedAt: Number.isFinite(Number(inputNocturne.lastSessionEndedAt)) && Number(inputNocturne.lastSessionEndedAt) > 0 ? Number(inputNocturne.lastSessionEndedAt) : null } };
 }
 export function createPlaylist(config, name, id) {
   const playlists = Array.isArray(config?.playlists) ? config.playlists : [];

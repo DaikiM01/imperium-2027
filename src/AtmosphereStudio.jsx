@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Play, Pause, Square, SkipForward, Volume2, VolumeX, ChevronUp, ChevronDown, Plus, Mic, Radio, Trash2, X, Heart, Pencil, Check } from 'lucide-react';
+import { Play, Pause, Square, SkipForward, SkipBack, Volume2, VolumeX, ChevronUp, ChevronDown, Plus, Mic, Radio, Trash2, X, Heart, Pencil, Check, Shuffle, Repeat2, ListPlus, Moon } from 'lucide-react';
 import { atmosphereProfiles, audioSections, createPlaylist, deletePlaylist, greetings, movePlaylist as movePlaylistOrder, movePlaylistTrack, moveStewardRecording, upsertStewardRecording, deleteStewardRecording, playlistForSection, renamePlaylist, setPlaylistTrack } from './audioModel';
 import { newId } from './Editor';
 import { PageTitle, SectionHeading } from './Views';
@@ -8,6 +8,8 @@ import { Laurel } from './ImperialArt';
 import { deleteAudioFile, getAudioFile, getAudioFiles, getStorageUser, putAudioFile } from './storage';
 import { privateAudioSyncEnabled, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
 import { AudioSyncPanel } from './AudioSyncPanel';
+import { Nocturne } from './Nocturne';
+import { formatAudioTime } from './audioQueue';
 
 function Toggle({ label, checked, onChange }) {
   return <label className="studio-toggle"><span>{label}</span><input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)}/></label>;
@@ -17,25 +19,45 @@ function Volume({ label, value, onChange }) {
 }
 export function AudioDock({ config, update, player, section, go, moreOpen = false }) {
   const [expanded, setExpanded] = useState(false);
-  useEffect(() => { if (player.notice) setExpanded(true); }, [player.notice]);
   useEffect(() => { if (moreOpen) setExpanded(false); }, [moreOpen]);
+  useEffect(() => {
+    if (!expanded) return undefined;
+    const close = event => { if (event.key === 'Escape') setExpanded(false); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [expanded]);
   const previousSection = React.useRef(section);
   useEffect(() => { if (previousSection.current !== section) { previousSection.current = section; setExpanded(false); } }, [section]);
   const list = player.playlist?.startsWith('single:') ? { id: player.playlist, name: 'Single track' } :
     config.playlists.find(p => p.id === player.playlist) || playlistForSection(config, section);
   const track = config.tracks.find(t => t.id === player.track);
   const toggleMute = () => update(c => ({ ...c, muted: !c.muted }));
-  return <>{expanded && <button type="button" className="dock-backdrop" aria-label="Close atmosphere player" onClick={() => setExpanded(false)}/>}<aside className={'audio-dock ' + (expanded ? 'expanded' : '')} aria-label="Persistent audio player">
+  return <>{expanded && <button type="button" className="dock-backdrop" aria-label="Close atmosphere player" onClick={event => { event.stopPropagation(); setExpanded(false); }}/>}<aside className={'audio-dock ' + (expanded ? 'expanded' : '')} aria-label="Persistent audio player" onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
     {expanded && <div className="dock-details">
-      <div className="dock-heading"><strong>Atmosphere player</strong><button className="icon-control" onClick={() => setExpanded(false)} aria-label="Collapse player"><X size={16}/></button></div>
+      <div className="dock-heading"><strong>Sound command</strong><button className="icon-control" onClick={() => setExpanded(false)} aria-label="Collapse player"><X size={16}/></button></div>
+      <div className="dock-current"><span className="eyebrow">NOW PLAYING</span><strong>{track?.name || 'No track selected'}</strong><small>{track?.artist || (player.playing ? list?.name : 'Choose audio from Atmosphere')}</small></div>
+      <label className="dock-progress" aria-label="Playback position"><input type="range" min="0" max={Math.max(1, player.duration || 0)} step=".1" value={Math.min(player.currentTime || 0, player.duration || 0)} disabled={!player.duration} onChange={event => player.seek?.(Number(event.target.value))}/><span>{formatAudioTime(player.currentTime)} / {formatAudioTime(player.duration)}</span></label>
+      <div className="dock-transport">
+        <button className="icon-control" onClick={player.previous} disabled={!player.track} aria-label="Previous track"><SkipBack size={16}/></button>
+        <button className="icon-control dock-play" onClick={player.playing ? player.pause : player.resume} aria-label={player.playing ? 'Pause audio' : 'Play audio'}>{player.playing ? <Pause size={17}/> : <Play size={17}/>}</button>
+        <button className="icon-control" onClick={player.skip} disabled={!player.track} aria-label="Next track"><SkipForward size={16}/></button>
+        <button className={'icon-control ' + ((player.nightActive ? config.nocturne?.shuffle : config.shuffle) ? 'active' : '')} onClick={() => player.nightActive ? update(c => ({ ...c, nocturne: { ...c.nocturne, shuffle: !c.nocturne?.shuffle } })) : player.toggleShuffle?.()} aria-pressed={!!(player.nightActive ? config.nocturne?.shuffle : config.shuffle)} aria-label={(player.nightActive ? config.nocturne?.shuffle : config.shuffle) ? 'Turn shuffle off' : 'Turn shuffle on'}><Shuffle size={15}/></button>
+        <label className="dock-repeat"><Repeat2 size={14}/><select aria-label="Repeat mode" value={player.nightActive ? (config.nocturne?.repeat || 'all') : (config.repeat || 'off')} onChange={event => player.nightActive ? update(c => ({ ...c, nocturne: { ...c.nocturne, repeat: event.target.value } })) : player.setRepeat?.(event.target.value)}><option value="off">Repeat off</option><option value="one">Repeat current song</option><option value="all">Repeat playlist or queue</option></select></label>
+      </div>
       <label>Playlist<select value={list?.id || ''} onChange={e => player.play(e.target.value, null, true)}>
         {!list && <option value="">Select playlist</option>}
         {list?.id.startsWith('single:') && <option value={list.id}>Single track</option>}
         {config.playlists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>
       <Volume label="Global volume" value={config.volume} onChange={volume => update(c => ({ ...c, volume }))}/>
+      <Volume label={player.nightActive ? 'Night volume' : 'Music volume'} value={player.nightActive ? (config.nocturne?.volume ?? 24) : (config.musicVolume ?? 100)} onChange={volume => update(c => player.nightActive ? ({ ...c, nocturne: { ...c.nocturne, volume } }) : ({ ...c, musicVolume: volume }))}/>
       <Toggle label="Silent mode" checked={config.silent} onChange={silent => update(c => ({ ...c, silent }))}/>
-      <Waveform track={track} progress={player.progress}/>
+      <div className="dock-visual"><Waveform track={track} progress={player.progress}/><span className={player.playing ? 'sound-indicator is-playing' : 'sound-indicator'} aria-label={player.playing ? 'Audio playing' : 'Audio paused'}><i/><i/><i/><i/></span></div>
+      <section className="dock-queue" aria-label="Temporary playback queue"><div className="dock-queue-heading"><strong>Up next · temporary queue</strong><button className="text-link" type="button" disabled={!player.queue?.length} onClick={player.clearQueue}>Clear queue</button></div>
+        {!player.queue?.length ? <small>Queue is empty. Saved playlists are unchanged.</small> : <ol>{player.queue.map((id, index) => {
+          const queued = config.tracks.find(item => item.id === id);
+          return <li key={`${id}-${index}`}><span>{queued?.name || 'Unavailable audio'}</span><div><button className="icon-control" disabled={!index} aria-label={`Move ${queued?.name || 'track'} up`} onClick={() => player.moveQueued(index, -1)}><ChevronUp size={14}/></button><button className="icon-control" disabled={index === player.queue.length - 1} aria-label={`Move ${queued?.name || 'track'} down`} onClick={() => player.moveQueued(index, 1)}><ChevronDown size={14}/></button><button className="icon-control" aria-label={`Remove ${queued?.name || 'track'} from queue`} onClick={() => player.removeQueued(index)}><X size={14}/></button></div></li>;
+        })}</ol>}</section>
       <div className="dock-actions">
         {player.voicePlaying && <button className="outline-button" onClick={player.stopVoice}><Square size={14}/> Stop greeting</button>}
         <button className="outline-button" onClick={player.stop}><Square size={14}/> Stop audio</button>
@@ -44,14 +66,14 @@ export function AudioDock({ config, update, player, section, go, moreOpen = fals
       {player.notice && <p role="status" className="audio-notice">{player.notice}</p>}
     </div>}
     <div className="dock-bar">
-      <button className="dock-title" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-label="Expand audio player">
+      <button className="dock-title" onClick={() => setExpanded(value => !value)} aria-expanded={expanded} aria-label={expanded ? 'Collapse audio player' : 'Open audio command'}>
         <span className={'sound-indicator ' + (player.playing ? 'is-playing' : '')}><i/><i/><i/><i/></span>
-        <span><strong>{track?.name || 'Atmosphere'}</strong><small>{player.playing ? list?.name : player.blocked ? 'Playback paused by browser' : 'Audio off'}</small></span>
+        <span><strong>{track?.name || 'Atmosphere'}</strong><small>{player.playing ? list?.name : player.blocked ? 'Playback paused by browser' : player.notice || 'Audio off'}</small></span>
       </button>
-      <button className="icon-control" onClick={() => { if (!player.track) setExpanded(true); (player.playing ? player.pause : player.resume)(); }} aria-label={player.playing ? 'Pause audio' : 'Play audio'}>{player.playing ? <Pause size={17}/> : <Play size={17}/>}</button>
+      <button className="icon-control" onClick={player.playing ? player.pause : player.resume} aria-label={player.playing ? 'Pause audio' : 'Play audio'}>{player.playing ? <Pause size={17}/> : <Play size={17}/>}</button>
       <button className="icon-control" onClick={toggleMute} aria-label={config.muted ? 'Unmute everything' : 'Mute everything'}>{config.muted ? <VolumeX size={17}/> : <Volume2 size={17}/>}</button>
       <button className="icon-control dock-skip" onClick={player.skip} disabled={!player.track} aria-label="Skip track"><SkipForward size={17}/></button>
-      <button className="icon-control dock-expand" onClick={() => setExpanded(!expanded)} aria-label={expanded ? 'Collapse player' : 'Expand player'}>{expanded ? <ChevronDown size={16}/> : <ChevronUp size={16}/>}</button>
+      <button className="icon-control dock-expand" onClick={() => setExpanded(value => !value)} aria-label={expanded ? 'Collapse player' : 'Expand player'}>{expanded ? <ChevronDown size={16}/> : <ChevronUp size={16}/>}</button>
     </div>
   </aside></>;
 }
@@ -168,7 +190,7 @@ function VoiceCollection({ profile, voice, update, persistAudio, player, muted =
   </section>;
 }
 
-export function AtmosphereStudio({ config, update, persistAudio, player, initialTab = 'Profiles' }) {
+export function AtmosphereStudio({ config, update, persistAudio, player, personal = {}, initialTab = 'Profiles' }) {
   const [tab, setTab] = useState(initialTab);
   const [selected, setSelected] = useState(config.playlists[0]?.id || '');
   const [name, setName] = useState('');
@@ -210,7 +232,7 @@ export function AtmosphereStudio({ config, update, persistAudio, player, initial
   return <>
     <PageTitle kicker="PERSONAL AUDIO SYSTEM" title="ATMOSPHERE">Build a listening environment from audio you own or have permission to use.</PageTitle>
     <AudioSyncPanel config={config} update={update} persistAudio={persistAudio}/>
-    <div className="filter-row studio-tabs">{['Profiles','Music bank','Playlists','Automation','The Steward'].map(t =>
+    <div className="filter-row studio-tabs">{['Profiles','Music bank','Playlists','Automation','The Steward','Nocturne'].map(t =>
       <button key={t} className={tab === t ? 'active-filter' : ''} onClick={() => { setTab(t); setMessage(''); }}>{t}</button>)}</div>
     <div className="section-enter" key={tab}>
     {message && <p className="source-note" role="status">{message}</p>}
@@ -235,7 +257,7 @@ export function AtmosphereStudio({ config, update, persistAudio, player, initial
         <ol className="track-order">{playlistTrackIds.map((id, i) => {
           const track = config.tracks.find(item => item.id === id);
           return <li key={id}><span>{track?.name || `Unavailable track · ${id}`}</span>
-            {track ? <><button type="button" className="icon-control" disabled={!i} aria-label={`Move ${track.name} up`} onClick={() => update(c => movePlaylistTrack(c, selected, id, -1))}><ChevronUp size={15}/></button><button type="button" className="icon-control" disabled={i === playlistTrackIds.length - 1} aria-label={`Move ${track.name} down`} onClick={() => update(c => movePlaylistTrack(c, selected, id, 1))}><ChevronDown size={15}/></button></> : <button type="button" className="icon-control" aria-label="Remove unavailable track from playlist" onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={14}/></button>}
+            {track ? <><div className="playlist-track-actions"><button type="button" className="icon-control" aria-label={`Play ${track.name} now`} onClick={() => player.playNow?.(id)}><Play size={14}/></button><button type="button" className="icon-control" aria-label={`Play ${track.name} next`} onClick={() => player.playNext?.(id)}><SkipForward size={14}/></button><button type="button" className="icon-control" aria-label={`Add ${track.name} to queue`} onClick={() => player.addToQueue?.(id)}><ListPlus size={14}/></button><button type="button" className="icon-control" aria-label={`Repeat ${track.name}`} onClick={() => player.repeatTrack?.(id)}><Repeat2 size={14}/></button></div><button type="button" className="icon-control" disabled={!i} aria-label={`Move ${track.name} up`} onClick={() => update(c => movePlaylistTrack(c, selected, id, -1))}><ChevronUp size={15}/></button><button type="button" className="icon-control" disabled={i === playlistTrackIds.length - 1} aria-label={`Move ${track.name} down`} onClick={() => update(c => movePlaylistTrack(c, selected, id, 1))}><ChevronDown size={15}/></button></> : <button type="button" className="icon-control" aria-label="Remove unavailable track from playlist" onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={14}/></button>}
           </li>;
         })}</ol>
         {!playlistTrackIds.length && <p className="empty-state">This playlist is empty. Choose tracks above to build it.</p>}
@@ -297,6 +319,8 @@ export function AtmosphereStudio({ config, update, persistAudio, player, initial
       <button className="outline-button" disabled={!config.voice.enabled || config.voice.silent || config.muted || config.silent} onClick={() => player.previewVoice(config.voice.profile)}><Volume2 size={16}/> Replay selected voice</button>
       {player.notice && <p role="status">{player.notice}</p>}
     </section>}
+    {tab === 'Nocturne' && <Nocturne config={config} update={update} player={player} theme={personal.theme} identity={personal.theme === 'phoenix' ? 'The Phoenix' : 'The Chosen One'}
+      onOpenPlaylists={() => setTab('Playlists')}/>}
     </div>
   </>;
 }
