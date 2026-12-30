@@ -40,6 +40,48 @@ test('MOV/MP4 audio is extracted locally to a real WAV file while the original i
   } finally { if (original === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = original; }
 });
 
+test('extracted video audio uses a supported compressed browser recording format when available', async () => {
+  const originalContext = globalThis.AudioContext;
+  const originalRecorder = globalThis.MediaRecorder;
+  globalThis.AudioContext = class {
+    async resume() {}
+    async close() {}
+    async decodeAudioData() { return { numberOfChannels: 1, length: 8000, duration: 1, sampleRate: 8000, getChannelData: () => new Float32Array(8000) }; }
+    createMediaStreamDestination() { return { stream: {} }; }
+    createBufferSource() { return { connect() {}, start() { queueMicrotask(() => this.onended?.()); } }; }
+  };
+  globalThis.MediaRecorder = class {
+    static isTypeSupported(type) { return type === 'audio/mp4;codecs=mp4a.40.2'; }
+    constructor(stream, options) { this.mimeType = options.mimeType; this.state = 'inactive'; }
+    start() { this.state = 'recording'; }
+    stop() {
+      if (this.state === 'inactive') return;
+      this.state = 'inactive';
+      this.ondataavailable?.({ data: new Blob([new Uint8Array(128)], { type: this.mimeType.split(';')[0] }) });
+      this.onstop?.();
+    }
+  };
+  try {
+    const media = new File([makeMp4('isom', 'soun')], 'cinematic.MOV', { type: 'VIDEO/QUICKTIME' });
+    const result = await prepareAudioImport(media);
+    assert.equal(result.type, 'audio/mp4');
+    assert.equal(result.name, 'cinematic.m4a');
+    assert.ok(result.size < 2044, 'compressed output should remain smaller than the equivalent PCM WAV');
+  } finally {
+    if (originalContext === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = originalContext;
+    if (originalRecorder === undefined) delete globalThis.MediaRecorder; else globalThis.MediaRecorder = originalRecorder;
+  }
+});
+
+test('audio imports preserve already compatible compressed files and accept case-insensitive container labels', async () => {
+  const mp3 = new File([new Uint8Array([0xff, 0xfb, 0x90, 0x64])], 'voice.MP3', { type: '' });
+  const original = await prepareAudioImport(mp3);
+  assert.equal(original, mp3);
+  const m4a = new File([makeMp4('M4A ')], 'song.M4A', { type: 'audio/mp4' });
+  const preserved = await prepareAudioImport(m4a);
+  assert.equal(preserved, m4a);
+});
+
 test('unsupported MOV codecs, videos without audio and corrupt media give actionable errors', async () => {
   const original = globalThis.AudioContext;
   globalThis.AudioContext = class { async decodeAudioData() { throw new Error('decoder'); } async close() {} };
@@ -47,7 +89,7 @@ test('unsupported MOV codecs, videos without audio and corrupt media give action
     const noAudio = new File([makeMp4('qt  ', 'vide')], 'silent.mov', { type: 'video/quicktime' });
     await assert.rejects(prepareAudioImport(noAudio), /No audio track was detected/);
     const mp2 = new File([makeMp4('qt  ', 'sounmp2 ')], 'trimmed.MP3', { type: 'audio/mpeg' });
-    await assert.rejects(prepareAudioImport(mp2), /MPEG-2 \(MP2\) audio codec/);
+    await assert.rejects(prepareAudioImport(mp2), /MPEG audio Layer II \(MP2\)/);
     const corrupt = new File([bytes('not media')], 'broken.mov', { type: 'video/quicktime' });
     await assert.rejects(prepareAudioImport(corrupt), /video could not be read as a supported MP4 or MOV/);
   } finally { if (original === undefined) delete globalThis.AudioContext; else globalThis.AudioContext = original; }

@@ -7,18 +7,38 @@ const forgeSource = readFileSync(new URL('../src/Forge.jsx', import.meta.url), '
 const refinementCss = readFileSync(new URL('../src/interface-refinement.css', import.meta.url), 'utf8');
 const experienceCss = readFileSync(new URL('../src/experience.css', import.meta.url), 'utf8');
 const imperiumCss = readFileSync(new URL('../src/imperium.css', import.meta.url), 'utf8');
+const extrasSource = readFileSync(new URL('../src/Extras.jsx', import.meta.url), 'utf8');
 
-test('the command header is sticky in the normal flow and respects the iPhone top safe area', () => {
-  assert.match(mainSource, /<header className="topbar">/);
+test('the full masthead keeps the maxim, command controls, and save status in one sticky safe-area header', () => {
+  assert.match(mainSource, /<header className="persistent-header">\s*<DashboardQuote\/>[\s\S]*?className="topbar"[\s\S]*?workspace-save-status[\s\S]*?<\/header>/);
+  assert.match(extrasSource, /Three things cannot be long hidden: the sun, the moon, and the truth\./);
+  assert.match(refinementCss, /\.imperium \.persistent-header\s*\{[^}]*position:\s*sticky/s);
   assert.match(refinementCss, /position:\s*sticky/);
   assert.match(refinementCss, /top:\s*env\(safe-area-inset-top,\s*0px\)/);
   assert.match(refinementCss, /z-index:\s*30/);
+  assert.match(refinementCss, /\.imperium \.persistent-header > \.imperium-quote blockquote[\s\S]*?overflow-wrap:\s*anywhere/);
+  assert.match(refinementCss, /\.imperium \.persistent-header \.system-location span[\s\S]*?text-overflow:\s*ellipsis/);
 });
 
 test('Nocturne immersive displays stay above the sticky header and mobile controls', () => {
   assert.match(experienceCss, /\.night-display\s*\{[^}]*z-index:\s*1200/s);
   assert.match(imperiumCss, /\.imperium \.mobile-nav\s*\{[^}]*z-index:\s*12/s);
-  assert.match(experienceCss, /\.imperium \.topbar \.audio-dock\.expanded\s*\{[^}]*z-index:\s*25/s);
+  assert.match(refinementCss, /\.imperium \.mobile-nav\s*\{[^}]*z-index:\s*28/s);
+  assert.match(refinementCss, /\.imperium \.audio-dock\.expanded\s*\{[^}]*bottom:\s*calc\(68px \+ env\(safe-area-inset-bottom\)\)/s);
+  assert.doesNotMatch(experienceCss, /\.topbar \.audio-dock\.expanded\s*\{[^}]*top:/s);
+});
+
+test('audio import flow exposes selection, extraction, preview, save, and truthful cloud result states', () => {
+  const flow = readFileSync(new URL('../src/AudioImportFlow.jsx', import.meta.url), 'utf8');
+  const music = readFileSync(new URL('../src/MusicBank.jsx', import.meta.url), 'utf8');
+  const atmosphere = readFileSync(new URL('../src/AtmosphereStudio.jsx', import.meta.url), 'utf8');
+  for (const label of ['File selected', 'Analyzing media', 'Extracting audio', 'Preparing audio', 'Ready for preview', 'Saving', 'Synchronizing with Audio Cloud', 'Successfully synchronized']) {
+    assert.ok(flow.includes(label), `missing audio import state: ${label}`);
+  }
+  assert.match(flow, /<audio controls/);
+  assert.match(flow, /result\?\.status === 'synced'/);
+  assert.match(music, /<AudioImportFlow/);
+  assert.match(atmosphere, /<AudioImportFlow/);
 });
 
 test('strength tracker edits and removals have accessible confirmation controls', () => {

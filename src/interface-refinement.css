@@ -1,22 +1,53 @@
-/* Keep the existing command header visible while the page scrolls. It remains in
-   normal document flow, so content keeps its layout and the header doesn't cover it. */
-.imperium .main > .topbar,
-.imperium .main:has(.dashboard-quote) > .topbar {
+/* Quote, command controls and save feedback share one sticky masthead. */
+.imperium .persistent-header {
   position: sticky;
   top: env(safe-area-inset-top, 0px);
   z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 3px;
+  border-bottom: 1px solid #30271b;
   background: rgb(9 9 8 / 94%);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 
-.imperium .main:has(.dashboard-quote) > .topbar {
-  inset-inline: auto;
-  right: auto;
-  height: 58px;
-  border: 0;
-  border-bottom: 1px solid #30271b;
+.imperium .persistent-header > .imperium-quote {
+  min-width: 0;
+  min-height: 34px;
+  margin: 0;
+  padding: 7px 4px 5px;
+  gap: 10px;
+  border-bottom: 1px solid #2b251c;
 }
+.imperium .persistent-header > .imperium-quote blockquote {
+  max-width: 100%;
+  font-size: clamp(12px, 1.05vw, 15px);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.imperium .persistent-header > .imperium-quote > span { width: clamp(8px, 1.8vw, 24px); }
+.imperium .persistent-header > .topbar {
+  position: relative;
+  inset: auto;
+  right: auto;
+  height: auto;
+  min-height: 50px;
+  gap: 10px;
+  border: 0;
+}
+.imperium .persistent-header .workspace-save-status {
+  min-height: 19px;
+  margin: 0 4px;
+  padding: 0 2px;
+  font-size: 9px;
+}
+
+/* The player is fixed to the lower edge, independent of the header layout. */
+.imperium .audio-dock { z-index: 16; }
+.imperium .dock-backdrop { display: none; }
 
 /* Nocturne's fixed immersive display intentionally covers all app chrome. */
 .night-display { z-index: 1200; }
@@ -62,17 +93,60 @@
 .workspace-save-detail { flex-basis:100%; color:#b5a894; overflow-wrap:anywhere; }
 
 @media (max-width:700px) {
-  .imperium .main > .topbar,
-  .imperium .main:has(.dashboard-quote) > .topbar {
-    top: env(safe-area-inset-top, 0px);
+  .imperium .main { padding-bottom:calc(150px + env(safe-area-inset-bottom)); }
+  .imperium .persistent-header > .imperium-quote {
+    min-height:34px;
+    padding:6px 2px 5px;
+    gap:5px;
   }
-  .imperium .main:has(.dashboard-quote) > .topbar { height:48px; }
-  /* Dialogs remain scrollable, while their controls stay easy to activate on touch screens. */
+  .imperium .persistent-header > .imperium-quote blockquote { font-size:clamp(11px, 3.15vw, 13px); line-height:1.32; }
+  .imperium .persistent-header > .imperium-quote > span { width:7px; }
+  .imperium .persistent-header > .topbar { min-height:46px; gap:clamp(3px, 1vw, 7px); }
+  .imperium .persistent-header .system-brand { gap:5px; }
+  .imperium .persistent-header .system-brand span { font-size:14px; letter-spacing:.08em; }
+  .imperium .persistent-header .system-brand svg { width:19px; }
+  .imperium .persistent-header .system-brand small { display:none; }
+  .imperium .persistent-header .system-location { min-width:0; gap:2px; font-size:9px; }
+  .imperium .persistent-header .system-location span { max-width:65px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .imperium .persistent-header .command-trigger { display:inline-flex; width:32px; min-width:32px; height:36px; padding:5px; margin-left:auto; }
+  .imperium .persistent-header .command-trigger span,
+  .imperium .persistent-header .command-trigger kbd,
+  .imperium .persistent-header .today { display:none; }
+  .imperium .persistent-header .small-icon { width:32px; min-width:32px; min-height:36px; padding:5px; }
+  .imperium .persistent-header .workspace-save-status { margin:0 3px; justify-content:flex-start; }
+  .imperium .audio-dock { right:8px; bottom:calc(68px + env(safe-area-inset-bottom)); width:min(330px, calc(100vw - 16px)); }
+  .imperium .audio-dock.expanded {
+    position:fixed;
+    top:auto;
+    right:8px;
+    bottom:calc(68px + env(safe-area-inset-bottom));
+    z-index:26;
+    width:min(365px, calc(100vw - 16px));
+    max-height:calc(100dvh - 145px - env(safe-area-inset-bottom));
+    border:1px solid #675236;
+    border-radius:9px;
+    background:#15130ff5;
+    box-shadow:0 8px 32px #000b;
+    backdrop-filter:blur(16px);
+  }
+  .imperium .audio-dock .dock-bar { padding:0; min-height:44px; gap:2px; }
+  .imperium .audio-dock .dock-title { flex:1; width:auto; min-width:0; min-height:44px; justify-content:flex-start; }
+  .imperium .audio-dock .dock-title > span:last-child { display:block; }
+  .imperium .audio-dock .dock-skip,
+  .imperium .audio-dock .dock-expand { display:grid; }
+  .imperium .audio-dock .dock-bar .icon-control { min-width:38px; min-height:44px; display:grid; place-items:center; padding:4px; }
+  .imperium .audio-dock.expanded .dock-bar { padding:5px; }
+  .imperium .audio-dock.expanded .dock-title { flex:1; width:auto; justify-content:flex-start; }
+  .imperium .audio-dock.expanded .dock-skip,
+  .imperium .audio-dock.expanded .dock-expand { display:grid; }
+  .imperium .audio-dock.expanded .dock-details { max-height:calc(100dvh - 205px - env(safe-area-inset-bottom)); }
+  .imperium .dock-backdrop { display:block; position:fixed; inset:0; z-index:14; border:0; padding:0; background:#0008; backdrop-filter:blur(2px); }
+  .imperium .mobile-nav { z-index:28; }
+}
+
+@media (max-width:700px) {
   .imperium .dialog button,
-  .imperium [role="dialog"] button {
-    min-height:44px;
-  }
-  .workspace-save-status { margin-inline:6px; justify-content:flex-start; }
+  .imperium [role="dialog"] button { min-height:44px; }
   .forge-strength-head { display:flex; align-items:flex-start; }
   .forge-strength-head > div:first-child { flex:1; min-width:0; }
   .forge-strength-head h3 { font-size:clamp(16px,4.8vw,19px); }
@@ -82,5 +156,67 @@
 }
 
 @media (prefers-reduced-motion:reduce) {
-  .imperium .main > .topbar { scroll-behavior:auto; }
+  .imperium .persistent-header { scroll-behavior:auto; }
+}
+
+.audio-import-flow {
+  display:grid;
+  gap:9px;
+  min-width:0;
+  padding:11px;
+  border:1px solid #493a25;
+  border-radius:7px;
+  background:linear-gradient(140deg,#13110ed9,#080807f0);
+}
+.audio-import-picker {
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-self:start;
+  gap:7px;
+  min-height:44px;
+  max-width:100%;
+  padding:8px 12px;
+  border:1px solid #675236;
+  border-radius:5px;
+  color:#dec98f;
+  background:#19150e;
+  font-size:11px;
+  cursor:pointer;
+}
+.audio-import-picker input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.audio-import-picker:focus-within { outline:2px solid #c5a059; outline-offset:2px; }
+.audio-import-status { display:flex; align-items:center; flex-wrap:wrap; gap:7px; min-width:0; color:#b9a77e; font-size:10px; line-height:1.5; }
+.audio-import-status > small { flex-basis:100%; min-width:0; color:#928977; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.audio-import-status.has-error { color:#d6a89c; }
+.audio-import-dot { width:6px; height:6px; flex:none; border-radius:50%; background:#9c8758; }
+.audio-import-spinner { flex:none; animation:audio-import-spin .8s linear infinite; }
+@keyframes audio-import-spin { to { transform:rotate(360deg); } }
+.audio-import-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.audio-import-preview { display:grid; gap:8px; min-width:0; padding-top:8px; border-top:1px solid #302819; }
+.audio-import-preview > div { display:grid; gap:4px; min-width:0; }
+.audio-import-preview .eyebrow { color:#aa925e; font-size:9px; }
+.audio-import-preview strong { min-width:0; color:#e2d6c0; font:15px/1.35 Georgia,serif; overflow-wrap:anywhere; }
+.audio-import-preview audio { width:100%; min-width:0; min-height:38px; accent-color:#c5a059; }
+.audio-import-error { margin:0; color:#d9aca0; font-size:11px; line-height:1.55; overflow-wrap:anywhere; }
+.audio-import-retry,.audio-import-cancel { justify-self:start; min-height:36px; }
+.voice-replacement-import { margin-top:9px; }
+.audio-dock.expanded .dock-details { max-height:calc(min(82dvh, 760px) - 45px); overflow-y:auto; overscroll-behavior:contain; }
+
+@media (min-width:701px) {
+  .imperium .persistent-header > .topbar { min-width:0; }
+  .imperium .persistent-header .system-brand,
+  .imperium .persistent-header .system-location,
+  .imperium .persistent-header .command-trigger,
+  .imperium .persistent-header .small-icon { flex:none; }
+  .imperium .persistent-header .command-trigger { margin-left:auto; }
+}
+@media (max-width:430px) {
+  .imperium .persistent-header .system-brand small { display:none; }
+  .imperium .persistent-header .system-location span { max-width:46px; }
+  .imperium .persistent-header .small-icon { width:30px; min-width:30px; padding:4px; }
+  .imperium .audio-dock.expanded .dock-details { max-height:calc(100dvh - 205px - env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .audio-import-spinner { animation:none; }
 }

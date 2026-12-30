@@ -6,7 +6,7 @@ import { PageTitle, SectionHeading } from './Views';
 import { MusicBank, Waveform } from './MusicBank';
 import { Laurel } from './ImperialArt';
 import { deleteAudioFile, getAudioFile, getAudioFiles, getStorageUser, putAudioFile } from './storage';
-import { MEDIA_ACCEPT, prepareAudioImport } from './audioImport.js';
+import { AudioImportFlow } from './AudioImportFlow.jsx';
 import { privateAudioSyncEnabled, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
 import { AudioSyncPanel } from './AudioSyncPanel';
 import { formatAudioTime } from './audioQueue';
@@ -79,6 +79,7 @@ export function AudioDock({ config, update, player, section, go, moreOpen = fals
 }
 function VoiceCollection({ profile, voice, update, persistAudio, player, muted = false, sharedFileIds = [] }) {
   const [draft, setDraft] = useState(null);
+  const [replacementId, setReplacementId] = useState('');
   const [editing, setEditing] = useState(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -100,21 +101,24 @@ function VoiceCollection({ profile, voice, update, persistAudio, player, muted =
   const saveVoice = transform => persistAudio
     ? persistAudio(current => ({ ...current, voice: transform(current.voice) }))
     : Promise.resolve(patchVoice(transform));
-  async function saveNew(event) {
-    event.preventDefault();
-    if (!draft?.file) { setMessage('Choose an audio or video file first.'); return; }
-    if (!draft.name.trim()) { setMessage('Give this recording a name.'); return; }
+  async function saveNew(imported, reportStage) {
+    if (!draft?.name?.trim()) throw new Error('Give this recording a name before saving.');
+    if (busy) throw new Error('Another recording is still being saved. Wait for it to finish.');
     setBusy(true); setMessage('');
     const audioId = 'steward-' + newId();
     try {
-      const imported = await prepareAudioImport(draft.file);
+      reportStage?.('saving');
       await putAudioFile({ id: audioId, blob: imported });
       const entry = { id: audioId, name: draft.name.trim(), transcript: draft.transcript.trim(), audioId, cloudPath: '', favorite: false, enabled: true, syncStatus: 'local-only', localUpdatedAt: Date.now(), order: entries.length, createdAt: new Date().toISOString() };
       await saveVoice(current => upsertStewardRecording(current, profile, entry));
-      setDraft(null);
-      if (privateAudioSyncEnabled) await sync(entry);
-      else setMessage('Recording saved locally. Cloud synchronization remains locked until the direct Storage checks pass.');
-    } catch (error) { setMessage(error?.message || 'The recording could not be saved on this device.'); }
+      if (privateAudioSyncEnabled) return await sync(entry, reportStage);
+      const local = { status: 'local', message: 'Recording saved locally. Private Audio Cloud synchronization is currently disabled.' };
+      setMessage(local.message); return local;
+    } catch (error) {
+      await deleteAudioFile(audioId).catch(() => {});
+      setMessage(error?.message || 'The recording could not be saved on this device.');
+      throw error;
+    }
     finally { setBusy(false); }
   }
   function saveMetadata(event) {
@@ -123,22 +127,27 @@ function VoiceCollection({ profile, voice, update, persistAudio, player, muted =
     patchVoice(current => upsertStewardRecording(current, profile, { id: editing.id, name: editing.name.trim(), transcript: editing.transcript.trim() }));
     setEditing(null); setMessage('Recording details saved.');
   }
-  async function replaceAudio(entry, file) {
-    if (!file) return;
+  async function replaceAudio(entry, imported, reportStage) {
+    if (!imported || busy) return;
     setBusy(true); setMessage('');
     const oldAudioId = entry.audioId;
     const audioId = 'steward-' + newId();
     try {
-      const imported = await prepareAudioImport(file);
+      reportStage?.('saving');
       await putAudioFile({ id: audioId, blob: imported });
       const replacement = { ...entry, audioId, cloudPath: '', cloudSyncedAt: '', syncStatus: 'local-only', localUpdatedAt: Date.now(), previousCloudPath: entry.cloudPath || entry.previousCloudPath || '' };
       await saveVoice(current => {
         const updated = upsertStewardRecording(current, profile, replacement);
         return current.recordings?.[profile] === oldAudioId ? { ...updated, recordings: { ...updated.recordings, [profile]: audioId } } : updated;
       });
-      if (privateAudioSyncEnabled) await sync(replacement);
-      else setMessage(`Audio replaced for “${entry.name}”. The prior local file was retained; cloud synchronization is locked pending security checks.`);
-    } catch (error) { setMessage(error?.message || 'The replacement recording could not be saved. The previous recording remains available.'); }
+      if (privateAudioSyncEnabled) return await sync(replacement, reportStage);
+      const local = { status: 'local', message: `Audio replaced for “${entry.name}” locally. The prior recording remains retained; cloud sync is disabled.` };
+      setMessage(local.message); return local;
+    } catch (error) {
+      await deleteAudioFile(audioId).catch(() => {});
+      setMessage(error?.message || 'The replacement recording could not be saved. The previous recording remains available.');
+      throw error;
+    }
     finally { setBusy(false); }
   }
   async function remove(entry) {
@@ -150,11 +159,12 @@ function VoiceCollection({ profile, voice, update, persistAudio, player, muted =
     if (privateAudioSyncEnabled) for (const path of [entry.cloudPath, entry.previousCloudPath].filter(Boolean)) await removePrivateAudio(path).catch(() => {});
     setMessage('Recording removed. Other account data and music files were left alone.');
   }
-  async function sync(entry) {
-    if (!privateAudioSyncEnabled) { setMessage('Cross-device voice sync is disabled until the private Storage migration and direct two-account Storage tests pass. The local recording is unchanged.'); return; }
-    if (!entry.audioId) { setMessage('This recording has no local file to sync.'); return; }
+  async function sync(entry, reportStage) {
+    if (!privateAudioSyncEnabled) { const result = { status: 'local', message: 'Cross-device voice sync is disabled. The local recording is unchanged.' }; setMessage(result.message); return result; }
+    if (!entry.audioId) { const result = { status: 'local', message: 'This recording has no local file to sync.' }; setMessage(result.message); return result; }
     setBusy(true); setSyncingEntryId(entry.id); setUploadProgress(0);
     try {
+      reportStage?.('syncing');
       const local = await getAudioFile(entry.audioId);
       if (!local?.blob) throw new Error('The local recording is unavailable.');
       const oldPath = entry.cloudPath || entry.previousCloudPath;
@@ -168,21 +178,25 @@ function VoiceCollection({ profile, voice, update, persistAudio, player, muted =
       });
       if (oldPath && oldPath !== uploaded.path) await removePrivateAudio(oldPath).catch(() => {});
       setMessage('Recording synchronized and verified in this account’s private cloud. The local original remains available.');
+      return { status: 'synced', message: 'Cloud upload and playback verification completed.' };
     } catch (error) {
       await saveVoice(current => upsertStewardRecording(current, profile, { id: entry.id, syncStatus: 'upload-failed', syncError: error.message || 'Private voice sync failed.' })).catch(() => {});
       setMessage(error.message || 'Private voice sync failed. The local original remains available.');
+      return { status: 'local', message: error.message || 'The local recording is saved, but Audio Cloud synchronization failed. Retry from the recording controls.' };
     } finally { setBusy(false); setSyncingEntryId(''); }
   }
   const eligibleFavorites = entries.filter(entry => entry.favorite && entry.enabled);
   return <section className="voice-collection" aria-label={`${collectionName} recording collection`}>
     <header className="voice-collection-heading"><div><span className="eyebrow">{profile === 'masculine' ? 'MALE COLLECTION' : 'FEMALE COLLECTION'}</span><h3>{collectionName}</h3><p>{collectionTone}</p></div><span className="voice-count">{entries.length} recording{entries.length === 1 ? '' : 's'}</span></header>
     <div className="voice-collection-controls"><label>Fixed favorite<select value={voice.fixedRecordingIds?.[profile] || ''} onChange={event => patchVoice(current => ({ ...current, fixedRecordingIds: { ...current.fixedRecordingIds, [profile]: event.target.value } }))}><option value="">Choose a favorite</option>{eligibleFavorites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <button type="button" className="outline-button" onClick={() => { setDraft({ name: '', transcript: '', file: null }); setMessage(''); }}><Plus size={14}/> Add recording</button></div>
-    {draft && <form className="voice-recording-form" onSubmit={saveNew}><label>Recording name<input autoFocus required maxLength="100" value={draft.name} onChange={event => setDraft(current => ({ ...current, name: event.target.value }))}/></label><label>Optional transcript<textarea rows="2" maxLength="2000" value={draft.transcript} onChange={event => setDraft(current => ({ ...current, transcript: event.target.value }))}/></label><label className="outline-button upload-background">Choose audio file<input required type="file" accept={MEDIA_ACCEPT} onChange={event => { const file = event.target.files?.[0] || null; setDraft(current => ({ ...current, file, name: current.name || file?.name?.replace(/\.[^.]+$/, '') || '' })); }}/></label><small>{draft.file?.name || 'No audio selected'}</small><div className="voice-form-actions"><button type="submit" className="gold-button" disabled={busy}><Check size={14}/> Save recording</button><button type="button" className="text-link" onClick={() => setDraft(null)}>Cancel</button></div></form>}
+      <button type="button" className="outline-button" onClick={() => { setDraft({ name: '', transcript: '' }); setMessage(''); }}><Plus size={14}/> Add recording</button></div>
+    {draft && <div className="voice-recording-form"><label>Recording name<input autoFocus required maxLength="100" value={draft.name} onChange={event => setDraft(current => ({ ...current, name: event.target.value }))}/></label><label>Optional transcript<textarea rows="2" maxLength="2000" value={draft.transcript} onChange={event => setDraft(current => ({ ...current, transcript: event.target.value }))}/></label>
+      <AudioImportFlow saveLabel="Save recording" onSave={saveNew} onCancel={() => setDraft(null)}/></div>}
     <div className="voice-recording-list">{entries.map((entry, index) => <article className={'voice-recording-card ' + (!entry.enabled ? 'disabled' : '')} key={entry.id}>
       {editing?.id === entry.id ? <form className="voice-recording-edit" onSubmit={saveMetadata}><label>Name<input required maxLength="100" value={editing.name} onChange={event => setEditing(current => ({ ...current, name: event.target.value }))}/></label><label>Transcript<textarea rows="2" maxLength="2000" value={editing.transcript} onChange={event => setEditing(current => ({ ...current, transcript: event.target.value }))}/></label><button className="gold-button" type="submit">Save details</button><button type="button" className="text-link" onClick={() => setEditing(null)}>Cancel</button></form> : <>
         <div className="voice-recording-main"><span className="voice-recording-mark"><Mic size={15}/></span><div><strong>{entry.name}</strong>{entry.transcript && <small>{entry.transcript}</small>}<small>{entry.syncStatus === 'upload-failed' ? 'Upload failed — Retry' : entry.cloudPath && (entry.cloudSyncedAt || entry.cloudVerifiedAt || entry.syncStatus === 'cloud-synced') ? 'Cloud synchronized' : entry.cloudPath ? 'Checking private cloud' : entry.audioId && localAudioIds.has(entry.audioId) ? 'Local only' : entry.audioId ? 'Original file required' : 'Original file required'}{entry.legacy ? ' · retained existing upload' : ''}</small></div></div>
-        <div className="voice-recording-actions"><button type="button" className="icon-control" aria-label={`Preview ${entry.name}`} disabled={!entry.enabled || (!entry.cloudPath && !localAudioIds.has(entry.audioId)) || muted} onClick={() => player.previewVoice(profile, entry.id)}><Play size={15}/></button><button type="button" className={'icon-control ' + (entry.favorite ? 'favorite' : '')} aria-label={`${entry.favorite ? 'Remove' : 'Add'} ${entry.name} ${entry.favorite ? 'from' : 'to'} favorites`} aria-pressed={entry.favorite} onClick={() => patchVoice(current => upsertStewardRecording(current, profile, { id: entry.id, favorite: !entry.favorite }))}><Heart size={15}/></button><button type="button" className="icon-control" aria-label={`${entry.enabled ? 'Disable' : 'Enable'} ${entry.name}`} aria-pressed={entry.enabled} onClick={() => patchVoice(current => upsertStewardRecording(current, profile, { id: entry.id, enabled: !entry.enabled }))}><span>{entry.enabled ? 'On' : 'Off'}</span></button><button type="button" className="icon-control" aria-label={`Edit ${entry.name}`} onClick={() => setEditing({ id: entry.id, name: entry.name, transcript: entry.transcript || '' })}><Pencil size={14}/></button><label className="icon-control voice-replace" title={`Replace audio for ${entry.name}`}><span>Replace</span><input type="file" accept={MEDIA_ACCEPT} disabled={busy} onChange={event => { replaceAudio(entry, event.target.files?.[0]); event.target.value = ''; }}/></label><button type="button" className="icon-control" disabled={index === 0} aria-label={`Move ${entry.name} up`} onClick={() => patchVoice(current => moveStewardRecording(current, profile, entry.id, -1))}><ChevronUp size={14}/></button><button type="button" className="icon-control" disabled={index === entries.length - 1} aria-label={`Move ${entry.name} down`} onClick={() => patchVoice(current => moveStewardRecording(current, profile, entry.id, 1))}><ChevronDown size={14}/></button><button type="button" className="icon-control danger" aria-label={`Delete ${entry.name}`} onClick={() => remove(entry)}><Trash2 size={14}/></button>{entry.audioId && <span className="text-link voice-sync">{syncingEntryId === entry.id ? `Synchronizing · ${uploadProgress}%` : entry.syncStatus === 'upload-failed' ? <button type="button" className="text-link" disabled={busy || !privateAudioSyncEnabled} onClick={() => sync(entry)}>Upload failed — Retry</button> : entry.cloudPath && (entry.cloudSyncedAt || entry.cloudVerifiedAt || entry.syncStatus === 'cloud-synced') ? 'Cloud synchronized' : localAudioIds.has(entry.audioId) ? privateAudioSyncEnabled ? 'Pending cloud sync' : 'Local only' : entry.cloudPath ? 'Checking private cloud' : 'Original file required'}</span>}{syncingEntryId === entry.id && <progress className="voice-upload-progress" aria-label="Voice upload progress" value={uploadProgress} max="100"/>}</div>
+        <div className="voice-recording-actions"><button type="button" className="icon-control" aria-label={`Preview ${entry.name}`} disabled={!entry.enabled || (!entry.cloudPath && !localAudioIds.has(entry.audioId)) || muted} onClick={() => player.previewVoice(profile, entry.id)}><Play size={15}/></button><button type="button" className={'icon-control ' + (entry.favorite ? 'favorite' : '')} aria-label={`${entry.favorite ? 'Remove' : 'Add'} ${entry.name} ${entry.favorite ? 'from' : 'to'} favorites`} aria-pressed={entry.favorite} onClick={() => patchVoice(current => upsertStewardRecording(current, profile, { id: entry.id, favorite: !entry.favorite }))}><Heart size={15}/></button><button type="button" className="icon-control" aria-label={`${entry.enabled ? 'Disable' : 'Enable'} ${entry.name}`} aria-pressed={entry.enabled} onClick={() => patchVoice(current => upsertStewardRecording(current, profile, { id: entry.id, enabled: !entry.enabled }))}><span>{entry.enabled ? 'On' : 'Off'}</span></button><button type="button" className="icon-control" aria-label={`Edit ${entry.name}`} onClick={() => setEditing({ id: entry.id, name: entry.name, transcript: entry.transcript || '' })}><Pencil size={14}/></button><button type="button" className="icon-control voice-replace" title={`Replace audio for ${entry.name}`} disabled={busy} onClick={() => setReplacementId(replacementId === entry.id ? '' : entry.id)}>Replace</button><button type="button" className="icon-control" disabled={index === 0} aria-label={`Move ${entry.name} up`} onClick={() => patchVoice(current => moveStewardRecording(current, profile, entry.id, -1))}><ChevronUp size={14}/></button><button type="button" className="icon-control" disabled={index === entries.length - 1} aria-label={`Move ${entry.name} down`} onClick={() => patchVoice(current => moveStewardRecording(current, profile, entry.id, 1))}><ChevronDown size={14}/></button><button type="button" className="icon-control danger" aria-label={`Delete ${entry.name}`} onClick={() => remove(entry)}><Trash2 size={14}/></button>{entry.audioId && <span className="text-link voice-sync">{syncingEntryId === entry.id ? `Synchronizing · ${uploadProgress}%` : entry.syncStatus === 'upload-failed' ? <button type="button" className="text-link" disabled={busy || !privateAudioSyncEnabled} onClick={() => sync(entry)}>Upload failed — Retry</button> : entry.cloudPath && (entry.cloudSyncedAt || entry.cloudVerifiedAt || entry.syncStatus === 'cloud-synced') ? 'Cloud synchronized' : localAudioIds.has(entry.audioId) ? privateAudioSyncEnabled ? 'Pending cloud sync' : 'Local only' : entry.cloudPath ? 'Checking private cloud' : 'Original file required'}</span>}{syncingEntryId === entry.id && <progress className="voice-upload-progress" aria-label="Voice upload progress" value={uploadProgress} max="100"/>}</div>
+        {replacementId === entry.id && <AudioImportFlow className="voice-replacement-import" saveLabel="Replace recording" onSave={(file, controls) => replaceAudio(entry, file, controls.setStage)} onCancel={() => setReplacementId('')}/>}
       </>}
     </article>)}</div>
     {!entries.length && <p className="empty-state">No recordings in this collection yet. Add a recording you own or are licensed to use.</p>}
