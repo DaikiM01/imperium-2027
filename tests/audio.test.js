@@ -15,6 +15,8 @@ test('audio is silent by default and section mappings follow profile selections'
   assert.ok(config.tracks.every(t => !isPlayable(t)));
   config.profilePlaylists.trading = 'stillness';
   assert.equal(playlistForSection(config, 'Infinite Sequence').id, 'stillness');
+  assert.equal(playlistForSection(config, 'The Forge').id, 'vault-forge');
+  assert.deepEqual(config.playlists.find(item => item.id === 'vault-forge').trackIds, []);
   assert.notEqual(playlistForSection(config, 'Personal journal').id, playlistForSection(config, 'Trading journal').id);
   assert.equal(normalizeAudio({ voice: { enabled: true } }).voice.volume, 65);
 });

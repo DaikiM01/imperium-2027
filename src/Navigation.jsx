@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Search, Command, X, Layers3, Sparkles, Settings } from 'lucide-react';
+import { ChevronDown, Search, Command, X, Layers3, Sparkles, Settings, Moon } from 'lucide-react';
 import { Laurel } from './ImperialArt';
 import { PersonalEmblem } from './PersonalExperience';
 
 export const navigationGroups = [
-  { title: 'Workspace', range: [0, 5] },
-  { title: 'Reflection & vision', range: [5, 9] },
-  { title: 'Inspiration & learning', range: [9, 13] },
+  { title: 'Workspace', range: [0, 6] },
+  { title: 'Nocturne', range: [6, 7] },
+  { title: 'Reflection & vision', range: [7, 11] },
+  { title: 'Inspiration & learning', range: [11, 15] },
 ];
 export function CommandRail({ items, page, go, open, name, theme }) {
   const [expanded, setExpanded] = useState('');
@@ -22,10 +23,10 @@ export function CommandRail({ items, page, go, open, name, theme }) {
     <button className="rail-brand" title="IMPERIUM home" aria-label="IMPERIUM home" onClick={() => select('Home')}><PersonalEmblem theme={theme} size={34}/></button>
     <div className="rail-rule"/>
     <nav className="rail-nav">
-      {[...items.slice(0, 5)].map(([label, Icon]) => <button key={label} data-label={label} aria-label={label} aria-current={page === label ? 'page' : undefined}
+      {[...items.slice(0, 6)].map(([label, Icon]) => <button key={label} data-label={label} aria-label={label} aria-current={page === label ? 'page' : undefined}
         className={'rail-button ' + (page === label ? 'active' : '')} onClick={() => select(label)}><Icon size={20}/></button>)}
       <div className="rail-rule"/>
-      {[{ title: 'Reflection & vision', range: [5, 9], Icon: Layers3 }, { title: 'Inspiration & learning', range: [9, 13], Icon: Sparkles }].map(({ title, range, Icon }) => {
+      {[{ title: 'Nocturne', range: [6, 7], Icon: Moon }, { title: 'Reflection & vision', range: [7, 11], Icon: Layers3 }, { title: 'Inspiration & learning', range: [11, 15], Icon: Sparkles }].map(({ title, range, Icon }) => {
         const group = items.slice(...range);
         return <div className="rail-group" key={title}>
           <button className={'rail-button ' + (group.some(([label]) => label === page) ? 'active' : '')} data-label={title} aria-label={title} aria-expanded={expanded === title}
@@ -39,7 +40,7 @@ export function CommandRail({ items, page, go, open, name, theme }) {
   </aside>;
 }
 export function NavigationGroups({ items, page, go, mobile = false }) {
-  const [expanded, setExpanded] = useState({ Workspace: true, 'Reflection & vision': true, 'Inspiration & learning': !mobile });
+  const [expanded, setExpanded] = useState({ Workspace: true, Nocturne: true, 'Reflection & vision': true, 'Inspiration & learning': !mobile });
   return <div className="navigation-groups">{navigationGroups.map(({ title, range }) => {
     const group = items.slice(...range).filter(([label]) => !mobile || !['Overview','Habits','Trading zone','Personal journal'].includes(label));
     if (!group.length) return null;
@@ -57,7 +58,7 @@ export function CommandBar({ items, go, onClose }) {
   const [query, setQuery] = useState('');
   const commands = [{label:'Home', Icon:Layers3, page:'Home'}, {label:'Personalization', Icon:Settings, page:'Personalization'}, ...items.map(([label, Icon]) => ({ label, Icon, page: label })),
     { label: 'Infinite Sequence — 369 research laboratory', page: 'Trading zone', section: 'lab' }];
-  const aliases = { Overview: 'dashboard home', 'Goal pillars': 'goals', Habits: 'discipline routines',
+  const aliases = { Overview: 'dashboard home', 'Goal pillars': 'goals', Habits: 'discipline routines', 'The Forge': 'gym workout strength physical', Nocturne: 'night rest sleep',
     'Vision board': 'vision rewards', 'Personal journal': 'journal notes', 'Trading zone': 'trades' };
   const matches = commands.filter(c => (c.label + ' ' + (aliases[c.label] || '')).toLowerCase().includes(query.toLowerCase().trim()));
   return <div className="command-backdrop" onMouseDown={onClose}>

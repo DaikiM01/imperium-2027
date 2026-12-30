@@ -19,7 +19,7 @@ import { WorkspaceBackup } from './WorkspaceBackup.jsx';
 import { defaultAudio, localCalendarDay, normalizeAudio, playlistForSection, selectStewardRecording } from './audioModel';
 import { useAtmosphere } from './useAtmosphere';
 import { AtmosphereStudio, AudioDock, StewardEntry } from './AtmosphereStudio';
-import { NightDisplay } from './Nocturne';
+import { NightDisplay, Nocturne } from './Nocturne';
 import { AutomaticAudioSync } from './AudioSyncPanel.jsx';
 import { NavigationGroups, CommandRail, CommandBar, useCommandShortcut } from './Navigation';
 import { CommandDashboard } from './CommandDashboard';
@@ -30,6 +30,8 @@ import { TradingJournal } from './TradingJournal';
 import { buildTradeRecord } from './tradingAnalytics';
 import { AmbientBackground, PersonalHome, PersonalizationView, PersonalInspiration, PersonalEmblem } from './PersonalExperience';
 import { VisionBoardPage } from './VisionBoardPage.jsx';
+import { Forge } from './Forge.jsx';
+import { createForgeWorkspace, normalizeForgeWorkspace } from './forgeModel.js';
 import { normalizePersonalization, themes } from './personalization';
 import { AUDI_ALTERNATE_IMAGE, createDefaultFeaturedReward, createDefaultInspirations, deleteInspiration, moveBoardItem, normalizeFeaturedReward, normalizeInspirations, upsertInspiration } from './visionBoardModel.js';
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
@@ -42,6 +44,7 @@ import './experience.css';
 import './cinematic.css';
 import './command-system.css';
 import './personalization.css';
+import './forge.css';
 
 const ResearchLab = lazy(() => import('./ResearchLab').then(module => ({ default: module.ResearchLab })));
 
@@ -50,7 +53,7 @@ function initialWorkspace() {
   return {
     version: 1, name: old.name, goals: structuredClone(initialGoals), personalCode: createDefaultPersonalCode(),
     habits: initialHabits, history: {}, trades: [], reviews: {}, milestones: [],
-    reading: {}, archetypeImages: {}, inspirations: createDefaultInspirations(themes), featuredReward: createDefaultFeaturedReward(),
+    reading: {}, archetypeImages: {}, inspirations: createDefaultInspirations(themes), featuredReward: createDefaultFeaturedReward(), forge: createForgeWorkspace(),
     teslaNotes: [], audio: defaultAudio(), appearance: { reducedEffects: false },
     journal: old.journal.map((item, i) => ({ ...item, id: 'legacy-journal-' + i })),
     board: [
@@ -136,7 +139,8 @@ function App({ onSignOut }) {
       if (saved) setModel({ ...initialWorkspace(), ...saved,
         featuredReward: normalizeFeaturedReward(saved.featuredReward),
         inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
-        audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)) });
+        audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)),
+        forge: normalizeForgeWorkspace(saved.forge) });
       const voice = normalizeAudio(saved?.audio).voice;
       let greeted = false;
       try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
@@ -236,7 +240,8 @@ function App({ onSignOut }) {
     await writes.current.catch(() => {});
     player.stop();
     const restored = { ...initialWorkspace(), ...workspace, featuredReward: normalizeFeaturedReward(workspace.featuredReward),
-      inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio) };
+      inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio),
+      forge: normalizeForgeWorkspace(workspace.forge) };
     await restoreWorkspace(restored, records, audioFiles);
     setModel(restored);
     setResearch(records);
@@ -312,6 +317,7 @@ function App({ onSignOut }) {
         {page === 'Overview' && <CommandDashboard {...content} personal={personal}/>}
         {page === 'Goal pillars' && <GoalsView {...content} selected={selected} setSelected={setSelected}/>}
         {page === 'Habits' && <HabitsView {...content}/>}
+        {page === 'The Forge' && <Forge {...content} personal={personal} player={player}/>}
         {page === 'Trading zone' && <TradingZone key={selected} {...content} initialTab={selected} academyChapterJump={academyChapterJump} onOpenAcademyChapter={chapterId => { setAcademyChapterJump(chapterId); go('Trading zone', 'academy'); }} research={research} setResearch={setResearch} researchStatus={researchStatus} onSection={setZoneSection}
           onImportTrades={trades => setModel(m => ({...m,trades:[...trades,...m.trades]}))}
           updateTrading={(key, fn) => setModel(m => ({...m, [key]:fn(m[key] || {})}))}/>}
@@ -323,7 +329,10 @@ function App({ onSignOut }) {
         {page === 'The Library' && <LibraryView {...content} updateBook={(id, value) => setModel(m => ({ ...m, reading: { ...m.reading, [id]: value } }))}/>}
         {page === 'The Archetypes' && <ArchetypesView {...content} inspiration={<PersonalInspiration prefs={personal} model={model} open={open} updateModel={content.updateModel}/>}/>}
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}
-        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'nocturne' ? 'Nocturne' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal}/>}
+        {page === 'Nocturne' && <Nocturne config={model.audio} update={updateAudio} player={player} theme={personal.theme}
+          identity={personal.theme === 'phoenix' ? 'The Phoenix' : 'The Chosen One'} standalone onOpenPlaylists={() => go('Atmosphere','playlists')}/>}
+        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'playlists' ? 'Playlists' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal}
+          onOpenNocturne={() => go('Nocturne')}/>}
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
           <button key={label} onClick={() => go(label)}><Icon size={18}/>{label}<ChevronRight size={15}/></button>)}
           <button onClick={() => go('Trading zone', 'lab')}><span>369</span>Research laboratory<ChevronRight size={15}/></button></div>}
@@ -333,8 +342,8 @@ function App({ onSignOut }) {
       {[
         ['Overview', navGroups[0][1], 'Home'],
         [navGroups[2][0], navGroups[2][1], 'Habits'],
-        [navGroups[3][0], navGroups[3][1], 'Trading'],
-        [navGroups[4][0], navGroups[4][1], 'Journal'],
+        [navGroups[4][0], navGroups[4][1], 'Trading'],
+        [navGroups[5][0], navGroups[5][1], 'Journal'],
       ].map(([target, Icon, label]) => <button key={label} className={page === target ? 'selected' : ''} onClick={() => go(target)}>
         <Icon size={19}/><span>{label}</span></button>)}
       <button className={more || !['Home', 'Overview', 'Habits', 'Trading zone', 'Personal journal'].includes(page) ? 'selected' : ''} onClick={() => setMore(!more)} aria-expanded={more}><Menu size={19}/><span>More</span></button>

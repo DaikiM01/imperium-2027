@@ -8,7 +8,6 @@ import { Laurel } from './ImperialArt';
 import { deleteAudioFile, getAudioFile, getAudioFiles, getStorageUser, putAudioFile } from './storage';
 import { privateAudioSyncEnabled, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
 import { AudioSyncPanel } from './AudioSyncPanel';
-import { Nocturne } from './Nocturne';
 import { formatAudioTime } from './audioQueue';
 
 function Toggle({ label, checked, onChange }) {
@@ -190,7 +189,7 @@ function VoiceCollection({ profile, voice, update, persistAudio, player, muted =
   </section>;
 }
 
-export function AtmosphereStudio({ config, update, persistAudio, player, personal = {}, initialTab = 'Profiles' }) {
+export function AtmosphereStudio({ config, update, persistAudio, player, personal = {}, onOpenNocturne, initialTab = 'Profiles' }) {
   const [tab, setTab] = useState(initialTab);
   const [selected, setSelected] = useState(config.playlists[0]?.id || '');
   const [name, setName] = useState('');
@@ -232,7 +231,8 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
   return <>
     <PageTitle kicker="PERSONAL AUDIO SYSTEM" title="ATMOSPHERE">Build a listening environment from audio you own or have permission to use.</PageTitle>
     <AudioSyncPanel config={config} update={update} persistAudio={persistAudio}/>
-    <div className="filter-row studio-tabs">{['Profiles','Music bank','Playlists','Automation','The Steward','Nocturne'].map(t =>
+    {onOpenNocturne && <button type="button" className="nocturne-shortcut" onClick={onOpenNocturne}><Moon size={15}/><span><strong>NOCTURNE</strong><small>The Sovereign’s Rest</small></span><ArrowRightIcon/></button>}
+    <div className="filter-row studio-tabs">{['Profiles','Music bank','Playlists','Automation','The Steward'].map(t =>
       <button key={t} className={tab === t ? 'active-filter' : ''} onClick={() => { setTab(t); setMessage(''); }}>{t}</button>)}</div>
     <div className="section-enter" key={tab}>
     {message && <p className="source-note" role="status">{message}</p>}
@@ -319,11 +319,11 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
       <button className="outline-button" disabled={!config.voice.enabled || config.voice.silent || config.muted || config.silent} onClick={() => player.previewVoice(config.voice.profile)}><Volume2 size={16}/> Replay selected voice</button>
       {player.notice && <p role="status">{player.notice}</p>}
     </section>}
-    {tab === 'Nocturne' && <Nocturne config={config} update={update} player={player} theme={personal.theme} identity={personal.theme === 'phoenix' ? 'The Phoenix' : 'The Chosen One'}
-      onOpenPlaylists={() => setTab('Playlists')}/>}
     </div>
   </>;
 }
+
+function ArrowRightIcon() { return <ChevronDown size={14} className="nocturne-shortcut-arrow"/>; }
 export function StewardEntry({ config, onEnter, onSkip, reduced, entering, theme = 'chosen', emblem = null, voicePlaying = false, onStopVoice }) {
   const [music, setMusic] = useState(false);
   const [profile, setProfile] = useState(config.voice.profile);

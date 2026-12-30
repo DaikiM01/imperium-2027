@@ -9,12 +9,12 @@ export const atmosphereProfiles = [
   { id: 'ascension', name: 'ASCENSION', description: 'Achievements and milestones', playlistId: 'ascension' },
 ];
 export const audioSections = [
-  'Overview', 'Goal pillars', 'Habits', 'Trading zone', 'Infinite Sequence',
+  'Overview', 'Goal pillars', 'Habits', 'The Forge', 'Trading zone', 'Infinite Sequence',
   'Personal journal', 'Trading journal', 'Reviews', 'Vision board', 'Achievements',
   'Philosophy', 'The Library', 'The Archetypes', 'The Mind of Tesla', 'Atmosphere',
 ];
 const defaultMapping = {
-  Overview: 'profile:awakening', 'Goal pillars': 'profile:ambience', Habits: 'profile:awakening',
+  Overview: 'profile:awakening', 'Goal pillars': 'profile:ambience', Habits: 'profile:awakening', 'The Forge': 'vault-forge',
   'Trading zone': 'profile:trading', 'Infinite Sequence': 'profile:trading',
   'Personal journal': 'personal-journal', 'Trading journal': 'trading-journal',
   Reviews: 'profile:stillness', 'Vision board': 'profile:ambience', Achievements: 'profile:ascension',
@@ -88,6 +88,7 @@ export function defaultAudio() {
       { id: 'vault-morning', name: 'Morning Routine', trackIds: [] },
       { id: 'vault-motivation', name: 'Motivation', trackIds: [] },
       { id: 'vault-night', name: 'Night', trackIds: [] },
+      { id: 'vault-forge', name: 'THE FORGE · Training', trackIds: [] },
     ],
     profilePlaylists: Object.fromEntries(atmosphereProfiles.map(p => [p.id, p.playlistId])),
     sectionPlaylists: { ...defaultMapping },
