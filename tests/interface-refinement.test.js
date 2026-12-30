@@ -20,6 +20,18 @@ test('the full masthead keeps the maxim, command controls, and save status in on
   assert.match(refinementCss, /\.imperium \.persistent-header \.system-location span[\s\S]*?text-overflow:\s*ellipsis/);
 });
 
+test('the persistent masthead bleeds to the application edges without adding top spacing', () => {
+  assert.match(refinementCss, /\.imperium \.persistent-header\s*\{[^}]*width:\s*calc\(100vw\s*-\s*76px\)[^}]*margin:\s*0 0 0 calc\(-1 \* var\(--masthead-gutter\)\)/s);
+  assert.match(refinementCss, /@media\s*\(max-width:\s*700px\)[\s\S]*?\.imperium \.persistent-header\s*\{[^}]*width:\s*calc\(100% \+ 30px\)[^}]*margin-left:\s*-15px/s);
+  assert.doesNotMatch(refinementCss, /\.imperium \.persistent-header\s*\{[^}]*border-radius:/s);
+});
+
+test('audio import and replacement controls use the IMPERIUM dark gold treatment with accessible states', () => {
+  assert.match(refinementCss, /\.imperium \.upload-control,[\s\S]*?\.imperium \.audio-import-picker,[\s\S]*?\.imperium \.voice-recording-actions \.voice-replace\s*\{[^}]*min-height:\s*44px[^}]*border:\s*1px solid #[a-f0-9]{6}[^}]*color:\s*#[a-f0-9]{6} !important[^}]*background:/is);
+  assert.match(refinementCss, /\.imperium \.upload-control:focus-within,[\s\S]*?\.imperium \.audio-import-flow button:focus-visible\s*\{[^}]*outline:\s*2px solid/is);
+  assert.match(refinementCss, /\.imperium \.audio-import-flow button:disabled[\s\S]*?opacity:\s*\.48/);
+});
+
 test('Nocturne immersive displays stay above the sticky header and mobile controls', () => {
   assert.match(experienceCss, /\.night-display\s*\{[^}]*z-index:\s*1200/s);
   assert.match(imperiumCss, /\.imperium \.mobile-nav\s*\{[^}]*z-index:\s*12/s);
