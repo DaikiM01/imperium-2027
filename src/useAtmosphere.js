@@ -47,8 +47,8 @@ export function useAtmosphere(config, section, ready) {
       urls.current.set(cacheKey, url);
       return url;
     }
-    const track = latest.current.config.tracks.find(item => item.id === id);
-    if (track?.storagePath && track.cloudSyncedAt) return signedPrivateAudioUrl(track.storagePath);
+    const track = (latest.current.config.tracks || []).find(item => item.id === id);
+    if (track?.storagePath || track?.cloudPath) return signedPrivateAudioUrl(track.storagePath || track.cloudPath);
     throw new Error('Audio file is unavailable on this device.');
   }, []);
   const pause = useCallback(() => {

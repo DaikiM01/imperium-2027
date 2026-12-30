@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyAudioSyncFailure, applyAudioSyncResult, buildAudioSyncPlan } from '../src/audioSync.js';
+import { applyAudioCloudVerification, applyAudioSyncFailure, applyAudioSyncResult, buildAudioSyncPlan, matchingPrivateAudioObjects } from '../src/audioSync.js';
 
 test('audio migration maps only this workspace references and requires consent for unlinked files', () => {
   const config = {
@@ -84,4 +84,57 @@ test('migrating a legacy welcome recording updates its cloud reference without c
   assert.equal(next.voice.recordings.masculine, 'legacy-file');
   assert.equal(next.voice.rotationMode, 'daily');
   assert.equal(next.voice.bank.masculine[0].transcript, 'Welcome back');
+});
+
+test('an empty device recognizes a verified cloud reference without requiring its local original', () => {
+  const path = 'account-1/voice/steward-file-1234567890abcdef1234.m4a';
+  const config = { voice: { bank: { masculine: [{ id: 'entry-1', audioId: 'steward-file', name: 'Welcome', cloudPath: path }], feminine: [] } } };
+  const beforeVerification = buildAudioSyncPlan(config, []);
+  assert.equal(beforeVerification.missing[0].status, 'cloud-unverified');
+  const checked = buildAudioSyncPlan(config, [], [], new Set([path]));
+  assert.equal(checked.missing[0].status, 'cloud-synced');
+  assert.equal(checked.jobs.length, 0);
+});
+
+test('cloud-only legacy voice records remain in the reconciliation plan without a local audioId', () => {
+  const path = 'account-1/voice/legacy-entry-1234567890abcdef1234.wav';
+  const plan = buildAudioSyncPlan({ voice: { bank: { masculine: [{ id: 'legacy-entry', name: 'Legacy greeting', cloudPath: path }], feminine: [] } } }, []);
+  assert.equal(plan.references.length, 1);
+  assert.equal(plan.references[0].fileId, 'legacy-entry');
+  assert.equal(plan.missing[0].status, 'cloud-unverified');
+});
+
+test('a verified previous cloud version is retained as available but never mistaken for the current replacement', () => {
+  const previous = 'account-1/voice/old-audio-1234567890abcdef1234.mp3';
+  const config = { voice: { bank: { masculine: [{ id: 'entry-1', audioId: 'new-audio', previousCloudPath: previous, localUpdatedAt: 200 }], feminine: [] } } };
+  const remoteOnly = buildAudioSyncPlan(config, [], [], new Set([previous]));
+  assert.equal(remoteOnly.missing[0].status, 'previous-cloud-copy');
+  const localReplacement = buildAudioSyncPlan(config, [{ id: 'new-audio', localUpdatedAt: 200, blob: new Blob(['new'], { type: 'audio/mpeg' }) }], [], new Set([previous]));
+  assert.equal(localReplacement.jobs[0].fileId, 'new-audio');
+});
+
+test('cloud reconciliation matches only an exact stable ID, category and account-owned content-addressed object', () => {
+  const reference = { fileId: 'steward-file', category: 'voice' };
+  const objects = [
+    { path: 'account-1/voice/steward-file-1234567890abcdef1234.m4a' },
+    { path: 'account-2/voice/steward-file-1234567890abcdef1234.m4a' },
+    { path: 'account-1/voice/steward-file-copy-1234567890abcdef1234.m4a' },
+    { path: 'account-1/audio/steward-file-1234567890abcdef1234.m4a' },
+  ];
+  assert.deepEqual(matchingPrivateAudioObjects(reference, objects, 'account-1').map(item => item.path), [objects[0].path]);
+  assert.deepEqual(matchingPrivateAudioObjects({ ...reference, cloudPath: 'account-1/voice/steward-file-fedcba9876543210fedc.m4a', cloudHash: 'fedcba9876543210fedcba9876543210' }, objects, 'account-1'), []);
+});
+
+test('verified cloud reconciliation preserves metadata and does not overwrite a changed reference', () => {
+  const reference = { kind: 'voice', profile: 'masculine', recordId: 'entry-1', fileId: 'audio-1', cloudPath: '' };
+  const path = 'account-1/voice/audio-1-1234567890abcdef1234.mp3';
+  const config = { voice: { profile: 'masculine', rotationMode: 'daily', bank: { masculine: [{ id: 'entry-1', audioId: 'audio-1', name: 'Welcome', favorite: true, transcript: 'Hello', cloudPath: '' }], feminine: [] } } };
+  const updated = applyAudioCloudVerification(config, reference, path, '2027-01-01T00:00:00Z');
+  assert.equal(updated.voice.bank.masculine[0].cloudPath, path);
+  assert.equal(updated.voice.bank.masculine[0].name, 'Welcome');
+  assert.equal(updated.voice.bank.masculine[0].favorite, true);
+  assert.equal(updated.voice.bank.masculine[0].transcript, 'Hello');
+  assert.equal(updated.voice.rotationMode, 'daily');
+  const newer = { ...config, voice: { ...config.voice, bank: { ...config.voice.bank, masculine: [{ ...config.voice.bank.masculine[0], cloudPath: 'account-1/voice/newer.mp3' }] } } };
+  assert.equal(applyAudioCloudVerification(newer, reference, path, '2027-01-01T00:00:00Z'), newer);
 });

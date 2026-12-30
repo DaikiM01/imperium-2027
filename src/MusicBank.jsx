@@ -140,7 +140,7 @@ export function MusicBank({ config, update, player, persistAudio = update }) {
     {message && <p role="status" className="source-note">{message}</p>}
     <div className="bank-list">{visible.map(track => <article className="bank-track" key={track.id}>
       <div className="bank-track-head"><span className="bank-icon"><Music2 size={18}/></span>
-        <div><h3>{track.name}</h3><small>{track.artist ? track.artist + ' · ' : ''}{track.syncStatus === 'upload-failed' ? 'Upload failed — Retry' : track.syncStatus === 'local-only' && track.storagePath ? 'Replacement local · previous cloud copy retained' : track.storagePath && track.cloudSyncedAt ? 'Cloud synchronized' : isPlayable(track) ? 'Local only' : 'Catalog · no playable file'}</small></div>
+        <div><h3>{track.name}</h3><small>{track.artist ? track.artist + ' · ' : ''}{track.syncStatus === 'upload-failed' ? 'Upload failed — Retry' : track.syncStatus === 'local-only' && track.storagePath ? 'Replacement local · previous cloud copy retained' : track.storagePath && (track.cloudSyncedAt || track.cloudVerifiedAt) ? 'Cloud synchronized' : isPlayable(track) ? 'Local only' : 'Catalog · no playable file'}</small></div>
         {isPlayable(track) && <button className="icon-control" aria-label={'Play ' + track.name} onClick={() => player.playTrack(track.id)}><Play size={16}/></button>}
         <button className={'icon-control ' + (track.favorite ? 'is-favorite' : '')} aria-label={'Favorite ' + track.name} aria-pressed={!!track.favorite}
           onClick={() => change(track.id, t => ({ ...t, favorite: !t.favorite }))}><Star size={17}/></button>
@@ -155,7 +155,7 @@ export function MusicBank({ config, update, player, persistAudio = update }) {
           <input type="file" accept="audio/*" disabled={busy} onChange={e => { const file = e.target.files[0]; e.target.value = ''; attach(file, track.id); }}/></label>
         {isPlayable(track) && <Waveform track={track}/>}
         {(track.hasFile !== false || track.storagePath) && <div className="audio-track-sync">
-          <span className={track.syncStatus === 'upload-failed' ? 'needs-attention' : ''}>{syncing === track.id ? `Synchronizing · ${syncProgress}%` : track.syncStatus === 'upload-failed' ? 'Upload needs attention' : track.storagePath && track.cloudSyncedAt && track.syncStatus !== 'local-only' ? 'Cloud synchronized' : privateAudioSyncEnabled && isPlayable(track) ? 'Pending cloud sync' : 'Local only'}</span>
+          <span className={track.syncStatus === 'upload-failed' ? 'needs-attention' : ''}>{syncing === track.id ? `Synchronizing · ${syncProgress}%` : track.syncStatus === 'upload-failed' ? 'Upload needs attention' : track.storagePath && (track.cloudSyncedAt || track.cloudVerifiedAt) && track.syncStatus !== 'local-only' ? 'Cloud synchronized' : privateAudioSyncEnabled && isPlayable(track) ? 'Pending cloud sync' : 'Local only'}</span>
           {track.syncStatus === 'upload-failed' && privateAudioSyncEnabled && <button type="button" className="text-link" disabled={syncing === track.id} onClick={() => syncToAccount(track)}>Retry synchronization</button>}
           {syncing === track.id && <progress aria-label="Audio upload in progress" value={syncProgress} max="100"/>}
         </div>}

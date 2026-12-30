@@ -7,7 +7,7 @@ export function workspaceBackup(workspace, records, audioFiles = [], ownerId = '
 export function collectCloudAudioReferences(workspace = {}) {
   const refs = [];
   for (const track of Array.isArray(workspace.audio?.tracks) ? workspace.audio.tracks : []) {
-    if (track?.id && track.storagePath && track.cloudSyncedAt) refs.push({ id: String(track.id), path: String(track.storagePath), category: 'audio' });
+    if (track?.id && track.storagePath && (track.cloudSyncedAt || track.cloudVerifiedAt)) refs.push({ id: String(track.id), path: String(track.storagePath), category: 'audio' });
   }
   const voice = workspace.audio?.voice || {};
   for (const profile of ['masculine', 'feminine']) {
@@ -20,7 +20,7 @@ export function collectCloudAudioReferences(workspace = {}) {
   }
   for (const item of Array.isArray(workspace.audio?.privateAudioFiles) ? workspace.audio.privateAudioFiles : []) {
     const id = item?.audioId || item?.id, path = item?.storagePath || item?.cloudPath;
-    if (id && path && item.cloudSyncedAt) refs.push({ id: String(id), path: String(path), category: String(item.category || 'custom') });
+    if (id && path && (item.cloudSyncedAt || item.cloudVerifiedAt)) refs.push({ id: String(id), path: String(path), category: String(item.category || 'custom') });
   }
   const unique = new Map();
   for (const item of refs) unique.set(item.id, item);
