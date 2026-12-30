@@ -21,6 +21,8 @@ import { useAtmosphere } from './useAtmosphere';
 import { AtmosphereStudio, AudioDock, StewardEntry } from './AtmosphereStudio';
 import { NightDisplay, Nocturne } from './Nocturne';
 import { AutomaticAudioSync } from './AudioSyncPanel.jsx';
+import { listSharedMusicTracks, sharedMusicEnabled, subscribeSharedMusic } from './sharedMusicCloud.js';
+import { mergeSharedMusicTracks } from './sharedMusicModel.js';
 import { NavigationGroups, CommandRail, CommandBar, useCommandShortcut } from './Navigation';
 import { CommandDashboard } from './CommandDashboard';
 import { TradingConsole } from './TradingConsole';
@@ -82,6 +84,37 @@ function TradingZone({ model, open, go, initialTab, research, setResearch, resea
       </Suspense></AcademyErrorBoundary> :
       <p className="empty-state">{researchStatus === 'error' ? 'Research storage could not be opened. Your saved data has not been changed.' : 'Opening research ledger…'}</p>}
   </>;
+}
+function SharedMusicCatalogSync({ ready, userId, audio, persistAudio }) {
+  const audioRef = useRef(audio), persistRef = useRef(persistAudio);
+  audioRef.current = audio; persistRef.current = persistAudio;
+  useEffect(() => {
+    if (!ready || !userId || !sharedMusicEnabled) return undefined;
+    let active = true, unsubscribe = null, debounce;
+    const refresh = async () => {
+      const { tracks } = await listSharedMusicTracks({ includeArchived: true });
+      if (!active) return;
+      const nextTracks = mergeSharedMusicTracks(audioRef.current.tracks, tracks);
+      if (JSON.stringify(nextTracks) !== JSON.stringify(audioRef.current.tracks)) {
+        await persistRef.current(current => ({ ...current, tracks: mergeSharedMusicTracks(current.tracks, tracks) }));
+      }
+    };
+    const refreshSafely = () => refresh().catch(() => {});
+    refreshSafely();
+    subscribeSharedMusic(() => {
+      clearTimeout(debounce);
+      debounce = setTimeout(refreshSafely, 160);
+    }).then(stop => { if (active) unsubscribe = stop; else stop(); }).catch(() => {});
+    const onResume = () => refreshSafely();
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    const poll = setInterval(onResume, 60000);
+    return () => {
+      active = false; clearTimeout(debounce); clearInterval(poll); unsubscribe?.();
+      window.removeEventListener('focus', onResume); document.removeEventListener('visibilitychange', onResume);
+    };
+  }, [ready, userId]);
+  return null;
 }
 function App({ onSignOut, userId }) {
   const [model, setModel] = useState(initialWorkspace);
@@ -369,6 +402,7 @@ function App({ onSignOut, userId }) {
   const content = { model, go, open, updateModel: updateWorkspace };
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}>
     <AutomaticAudioSync config={model.audio} persistAudio={persistAudio} ready={ready}/>
+    <SharedMusicCatalogSync ready={ready} userId={ownerIdRef.current} audio={model.audio} persistAudio={persistAudio}/>
     <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
     <CommandRail items={navGroups} page={page} go={go} open={open} name={model.name} theme={personal.theme}/>
     <main className="main">
