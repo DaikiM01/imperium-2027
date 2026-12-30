@@ -44,6 +44,9 @@ export function buildAudioSyncPlan(config = {}, localFiles = [], confirmedUnlink
   const files = new Map(asArray(localFiles).filter(file => file?.id).map(file => [String(file.id), file]));
   const references = [];
   for (const track of asArray(config.tracks)) {
+    // Shared Music Bank objects are owned by the shared library, not by this
+    // account's private audio bucket. Never queue them for private re-upload.
+    if (track?.sharedTrackId || track?.sharedSyncPending || track?.sharedMusicManaged) continue;
     if (track?.id && (files.has(String(track.id)) || track.hasFile === true || track.storagePath || track.cloudPath)) {
       addReference(references, { kind: 'track', fileId: String(track.id), category: 'audio', recordId: String(track.id), name: track.name || 'Music track', cloudPath: track.storagePath || track.cloudPath || '', previousCloudPath: track.previousCloudPath || '', cloudSyncedAt: track.cloudSyncedAt || '', cloudVerifiedAt: track.cloudVerifiedAt || '', cloudHash: track.cloudHash || '', localUpdatedAt: track.localUpdatedAt || 0, syncStatus: track.syncStatus || '', syncError: track.syncError || '' });
     }

@@ -48,7 +48,7 @@ function catalogTracks() {
     favorite: false, tags: [], links: [],
   }));
 }
-export const isPlayable = track => Boolean(track && (track.hasFile !== false || track.storagePath || track.cloudPath));
+export const isPlayable = track => Boolean(track && (track.hasFile !== false || track.storagePath || track.cloudPath || track.sharedStoragePath));
 export function playableIds(config, playlistId) {
   if (playlistId?.startsWith('single:')) {
     const id = playlistId.slice(7);
@@ -77,7 +77,7 @@ export function supportedMusicLink(value) {
 }
 export function defaultAudio() {
   return {
-    catalogVersion: 1, tracks: catalogTracks(),
+    catalogVersion: 1, tracks: catalogTracks(), hiddenSharedTrackIds: [],
     playlists: [
       ...atmosphereProfiles.map(p => ({ id: p.playlistId, name: p.id === 'inner' ? 'Inner Mind · Personal journal' : p.name, trackIds: [] })),
       { id: 'trading-journal', name: 'Inner Mind · Trading journal', trackIds: [] },

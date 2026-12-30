@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAudioFile, getStorageUser } from './storage';
 import { signedPrivateAudioUrl } from './privateAudioStorage';
+import { signedSharedMusicUrl } from './sharedMusicCloud';
 import { nextTrackId, nextUnplayedId, attemptPlayback, playlistForSection, playableIds } from './audioModel';
 import { nextQueueTrack, queueAdd, queueMove, queueRemove, nightPlaybackIds, nightQueueState, remainingNightTime } from './audioQueue';
 import { playSteward, stopSteward, prepareSteward } from './stewardVoice';
@@ -44,7 +45,8 @@ export function useAtmosphere(config, section, ready, updateAudio = () => {}) {
   }, []);
   const cancelFade = useCallback(() => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
   const urlFor = useCallback(async (id, refresh = false) => {
-    const cacheKey = `${getStorageUser() || 'signed-out'}:${id}`;
+    const track = (latest.current.config.tracks || []).find(item => item.id === id);
+    const cacheKey = `${getStorageUser() || 'signed-out'}:${track?.sharedTrackId ? `shared:${track.sharedTrackId}:${track.sharedStoragePath || ''}` : id}`;
     if (!refresh && urls.current.has(cacheKey)) return urls.current.get(cacheKey);
     let file = null;
     try { file = await getAudioFile(id); } catch {}
@@ -53,7 +55,7 @@ export function useAtmosphere(config, section, ready, updateAudio = () => {}) {
       urls.current.set(cacheKey, url);
       return url;
     }
-    const track = (latest.current.config.tracks || []).find(item => item.id === id);
+    if (track?.sharedStoragePath) return signedSharedMusicUrl(track.sharedStoragePath);
     if (track?.storagePath || track?.cloudPath) return signedPrivateAudioUrl(track.storagePath || track.cloudPath);
     throw new Error('Audio file is unavailable on this device.');
   }, []);
@@ -100,7 +102,8 @@ export function useAtmosphere(config, section, ready, updateAudio = () => {}) {
       update({ track: id, playlist: playlistId, blocked: false, progress: 0, currentTime: same ? next.currentTime : 0, duration: Number.isFinite(next.duration) ? next.duration : 0 });
       let result = await attemptPlayback(next);
       // Signed URLs are short-lived. Refresh a cloud URL once when a browser rejects a previously cached URL.
-      if (result === 'error' && (c.tracks.find(item => item.id === id)?.storagePath || c.tracks.find(item => item.id === id)?.cloudPath)) {
+      const currentTrack = c.tracks.find(item => item.id === id);
+      if (result === 'error' && (currentTrack?.sharedStoragePath || currentTrack?.storagePath || currentTrack?.cloudPath)) {
         const freshUrl = await urlFor(id, true);
         if (token !== generation.current) return;
         next.pause(); next.src = freshUrl;
@@ -158,7 +161,7 @@ export function useAtmosphere(config, section, ready, updateAudio = () => {}) {
     attemptPlayback(a).then(async initial => {
       let result = initial;
       const currentTrack = latest.current.config.tracks?.find(item => item.id === p.track);
-      if (result === 'error' && (currentTrack?.storagePath || currentTrack?.cloudPath)) {
+      if (result === 'error' && (currentTrack?.sharedStoragePath || currentTrack?.storagePath || currentTrack?.cloudPath)) {
         try {
           const position = a.currentTime, freshUrl = await urlFor(p.track, true);
           if (stateRef.current.track !== p.track) return;

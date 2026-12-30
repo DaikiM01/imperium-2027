@@ -367,6 +367,31 @@
 .audio-track-sync { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; min-width:0; margin:8px 0; color:#a99c82; font-size:10px; }
 .audio-track-sync .needs-attention { color:#d9958b; }
 .audio-track-sync progress { flex:1 1 100%; width:100%; height:4px; accent-color:#c5a059; }
+.shared-music-cloud { min-width:0; padding:14px 16px; border:1px solid rgba(197,160,89,.24); border-radius:13px; background:linear-gradient(135deg,rgba(197,160,89,.075),rgba(8,8,9,.88) 55%,rgba(90,14,28,.1)); box-shadow:inset 0 1px rgba(255,255,255,.025); }
+.shared-music-cloud-head { display:flex; align-items:center; gap:10px; min-width:0; }
+.shared-music-cloud-mark { display:grid; place-items:center; flex:0 0 34px; width:34px; height:34px; border:1px solid rgba(197,160,89,.42); border-radius:50%; color:#d7b56f; }
+.shared-music-cloud-head>div { display:grid; gap:3px; min-width:0; }
+.shared-music-cloud-head small { color:#c5a059; font-size:9px; letter-spacing:.15em; }
+.shared-music-cloud-head strong { color:#eee7d9; font-size:13px; font-weight:500; }
+.shared-music-cloud-state { margin-left:auto; max-width:42%; color:#b4aa96; font-size:10px; text-align:right; }
+.shared-music-cloud-state.state-ready { color:#d9bd82; }
+.shared-music-cloud-state.state-error,.shared-music-cloud-state.state-not-member { color:#bd8d87; }
+.shared-music-cloud>p { margin:9px 0 0; color:#a99f8e; font-size:11px; line-height:1.55; }
+.shared-music-cloud-actions,.shared-track-governance { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:10px; }
+.shared-music-cloud-actions button,.shared-track-governance button,.shared-track-action,.shared-metadata-save { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:5px 0; color:#d1b36f; }
+.shared-music-cloud-actions button:disabled,.shared-track-governance button:disabled,.shared-track-action:disabled,.shared-metadata-save:disabled { opacity:.5; cursor:wait; }
+.shared-music-cloud-progress { color:#d1b36f!important; }
+.shared-music-cloud-message { color:#e6d6b4!important; }
+.shared-track-governance { padding-top:8px; border-top:1px solid rgba(197,160,89,.12); }
+.shared-track-action,.shared-metadata-save { justify-content:flex-start; font-size:11px; }
+.shared-music-cloud button:focus-visible,.shared-track-governance button:focus-visible,.shared-track-action:focus-visible,.shared-metadata-save:focus-visible { outline:2px solid #d3b46b; outline-offset:3px; border-radius:4px; }
+@media(max-width:520px) {
+  .shared-music-cloud { padding:12px; }
+  .shared-music-cloud-head { align-items:flex-start; flex-wrap:wrap; }
+  .shared-music-cloud-state { flex:1 1 100%; max-width:none; margin:0 0 0 44px; text-align:left; }
+  .shared-music-cloud-actions { display:grid; grid-template-columns:1fr; gap:4px; }
+  .shared-music-cloud-actions button,.shared-track-governance button { min-height:44px; justify-content:flex-start; }
+}
 .voice-upload-progress { flex:1 1 100%; min-width:80px; height:4px; accent-color:#c5a059; }
 @media(max-width:520px) {
   .audio-sync-panel { padding:11px; }

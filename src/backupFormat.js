@@ -8,6 +8,7 @@ export function collectCloudAudioReferences(workspace = {}) {
   const refs = [];
   for (const track of Array.isArray(workspace.audio?.tracks) ? workspace.audio.tracks : []) {
     if (track?.id && track.storagePath && (track.cloudSyncedAt || track.cloudVerifiedAt)) refs.push({ id: String(track.id), path: String(track.storagePath), category: 'audio' });
+    if (track?.id && track.sharedTrackId && track.sharedStoragePath) refs.push({ id: String(track.id), path: String(track.sharedStoragePath), category: 'shared-music', sharedTrackId: String(track.sharedTrackId), sha256: String(track.sharedContentHash || '') });
   }
   const voice = workspace.audio?.voice || {};
   for (const profile of ['masculine', 'feminine']) {
@@ -23,7 +24,7 @@ export function collectCloudAudioReferences(workspace = {}) {
     if (id && path && (item.cloudSyncedAt || item.cloudVerifiedAt)) refs.push({ id: String(id), path: String(path), category: String(item.category || 'custom') });
   }
   const unique = new Map();
-  for (const item of refs) unique.set(item.id, item);
+  for (const item of refs) unique.set(item.category + ':' + item.id, item);
   return [...unique.values()];
 }
 

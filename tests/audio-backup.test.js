@@ -16,3 +16,13 @@ test('workspace audio backup inventory includes cloud-only music, voice and futu
   assert.ok(refs.some(item => item.category === 'achievement'));
   assert.equal(workspaceBackup(workspace, [], [], 'account-uuid').ownerId, 'account-uuid');
 });
+
+test('audio backup keeps both legacy private and shared cloud references for a consolidated track', () => {
+  const refs = collectCloudAudioReferences({ audio: { tracks: [{
+    id: 'music-1', storagePath: 'owner/audio/old-copy.mp3', cloudVerifiedAt: 'now',
+    sharedTrackId: 'shared-1', sharedStoragePath: 'library/ab/hash', sharedContentHash: 'a'.repeat(64),
+  }] } });
+  assert.equal(refs.length, 2);
+  assert.ok(refs.some(item => item.category === 'audio' && item.path === 'owner/audio/old-copy.mp3'));
+  assert.ok(refs.some(item => item.category === 'shared-music' && item.path === 'library/ab/hash' && item.sharedTrackId === 'shared-1'));
+});
