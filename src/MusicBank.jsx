@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Upload, Star, Link2, Trash2, Search, Music2, Play, Plus } from 'lucide-react';
+import { Upload, Star, Link2, Trash2, Search, Music2, Play, Plus, ListPlus, SkipForward, Repeat2 } from 'lucide-react';
 import { audioSections, assignSectionTrack, isPlayable, playlistForSection, supportedMusicLink } from './audioModel';
 import { getAudioFile, putAudioFile, deleteAudioFile } from './storage';
 import { privateAudioSyncEnabled, privateAudioUsage, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
@@ -145,6 +145,12 @@ export function MusicBank({ config, update, player, persistAudio = update }) {
         <button className={'icon-control ' + (track.favorite ? 'is-favorite' : '')} aria-label={'Favorite ' + track.name} aria-pressed={!!track.favorite}
           onClick={() => change(track.id, t => ({ ...t, favorite: !t.favorite }))}><Star size={17}/></button>
       </div>
+      {isPlayable(track) && <div className="bank-track-actions" aria-label={`Playback actions for ${track.name}`}>
+        <button type="button" className="text-link" onClick={() => player.playNow?.(track.id)}>Play now</button>
+        <button type="button" className="text-link" onClick={() => player.playNext?.(track.id)}><SkipForward size={13}/> Play next</button>
+        <button type="button" className="text-link" onClick={() => player.addToQueue?.(track.id)}><ListPlus size={13}/> Add to queue</button>
+        <button type="button" className="text-link" onClick={() => player.repeatTrack?.(track.id)}><Repeat2 size={13}/> Repeat this song</button>
+      </div>}
       <details><summary>Manage track</summary>
         <label>Track name<input value={track.name} onChange={e => { const name = e.target.value; change(track.id, t => ({ ...t, name })); }}/></label>
         <label>Artist<input value={track.artist || ''} onChange={e => { const artist = e.target.value; change(track.id, t => ({ ...t, artist })); }}/></label>
