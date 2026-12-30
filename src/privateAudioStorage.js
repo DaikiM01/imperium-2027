@@ -191,6 +191,28 @@ export async function signedPrivateAudioUrl(path, expiresIn = 600) {
   if (error || !data?.signedUrl) throw new Error(error?.message || 'The private audio link could not be created.');
   return data.signedUrl;
 }
+export async function verifyPrivateAudioPath(path) {
+  // A signed URL is issued only after confirming the authenticated user and
+  // UUID-owned path. Callers also compare the path with the user's own listing
+  // so a stale reference cannot be mistaken for an available cloud object.
+  await signedPrivateAudioUrl(path, 60);
+  return true;
+}
+export async function listPrivateAudioCategory(category) {
+  const userId = await verifiedUserId();
+  const safeCategory = cleanPrivateAudioCategory(category);
+  const entries = [];
+  let offset = 0;
+  while (true) {
+    const { data, error } = await supabase.storage.from(PRIVATE_AUDIO_BUCKET).list(`${userId}/${safeCategory}`, { limit: 1000, offset });
+    if (error) throw new Error(error.message || 'Private audio references could not be checked.');
+    const page = data || [];
+    entries.push(...page.filter(item => item?.name).map(item => ({ ...item, path: `${userId}/${safeCategory}/${item.name}` })));
+    if (page.length < 1000) break;
+    offset += 1000;
+  }
+  return entries;
+}
 export async function removePrivateAudio(path) {
   const userId = await verifiedUserId();
   const ownedPath = ensureOwnedPath(userId, path);

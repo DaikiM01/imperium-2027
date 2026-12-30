@@ -48,7 +48,7 @@ function catalogTracks() {
     favorite: false, tags: [], links: [],
   }));
 }
-export const isPlayable = track => Boolean(track && (track.hasFile !== false || track.storagePath && track.cloudSyncedAt));
+export const isPlayable = track => Boolean(track && (track.hasFile !== false || track.storagePath || track.cloudPath));
 export function playableIds(config, playlistId) {
   if (playlistId?.startsWith('single:')) {
     const id = playlistId.slice(7);

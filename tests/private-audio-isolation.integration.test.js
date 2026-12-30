@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
 import { Upload } from 'tus-js-client';
+import { matchingPrivateAudioObjects } from '../src/audioSync.js';
 
 function parseEnv(source) {
   const values = {};
@@ -81,6 +82,8 @@ test('direct Supabase Storage requests enforce private audio ownership across tw
   const userA = authA.user.id, userB = authB.user.id;
   assert.notEqual(userA, userB, 'Test accounts must have different authenticated UUIDs.');
   const suffix = randomUUID(), pathA = `${userA}/audio/${suffix}-a-v1.mp3`, pathAReplacement = `${userA}/audio/${suffix}-a-v2.wav`, pathB = `${userB}/audio/${suffix}-b.mp3`;
+  const stableRecordingId = `voice-${suffix}`;
+  const reconciledPath = `${userA}/voice/${stableRecordingId}-0123456789abcdef0123.wav`;
   const forgedPath = `${userB}/audio/${suffix}-forged.mp3`;
   try {
     await uploadWithTus(a, userA, pathA, bytes('account-a'));
@@ -143,6 +146,16 @@ test('direct Supabase Storage requests enforce private audio ownership across tw
     const crossDeviceRead = await aOtherDevice.storage.from(bucket).download(pathAReplacement);
     assert.ifError(crossDeviceRead.error);
     assert.deepEqual(Buffer.from(await crossDeviceRead.data.arrayBuffer()), replacementAudio, 'A separate authenticated client for the same account can retrieve the synchronized WAV file.');
+    await uploadWithTus(a, userA, reconciledPath, replacementAudio, 'audio/wav');
+    const voiceObjects = await a.storage.from(bucket).list(`${userA}/voice`, { limit: 1000 });
+    assert.ifError(voiceObjects.error);
+    const matches = matchingPrivateAudioObjects({ fileId: stableRecordingId, category: 'voice' }, voiceObjects.data.map(item => ({ ...item, path: `${userA}/voice/${item.name}` })), userA);
+    assert.equal(matches.length, 1, 'The exact stable voice ID and category can be reconciled to one account-owned cloud object.');
+    const voiceSigned = await aOtherDevice.storage.from(bucket).createSignedUrl(matches[0].path, 60);
+    assert.ifError(voiceSigned.error);
+    assert.equal((await fetch(voiceSigned.data.signedUrl)).ok, true, 'A second client for the same account can create a fresh playback URL for a reconciled voice recording.');
+    const accountBVoiceRead = await b.storage.from(bucket).download(matches[0].path);
+    assert.ok(accountBVoiceRead.error || !accountBVoiceRead.data, 'The second account cannot read the reconciled voice file.');
     const removePrevious = await a.storage.from(bucket).remove([pathA]);
     assert.ifError(removePrevious.error);
     assert.ok(removePrevious.data?.length, 'The previous version should be removed after its replacement verifies.');
@@ -167,7 +180,7 @@ test('direct Supabase Storage requests enforce private audio ownership across tw
     const deletedOwnLink = await a.storage.from(bucket).createSignedUrl(pathAReplacement, 60);
     assert.ok(deletedOwnLink.error || !deletedOwnLink.data?.signedUrl, 'A deleted object must not receive a new playback URL.');
   } finally {
-    await a.storage.from(bucket).remove([pathA, pathAReplacement, forgedPath]);
+    await a.storage.from(bucket).remove([pathA, pathAReplacement, forgedPath, reconciledPath]);
     await b.storage.from(bucket).remove([pathB]);
     await a.auth.signOut(); await b.auth.signOut(); await aOtherDevice.auth.signOut();
   }

@@ -15,6 +15,8 @@ function setup({ account = `test-account-${Math.random()}`, config, files } = {}
     getConfig: () => workspace,
     readFiles: async () => localFiles,
     persistAudio,
+    listCloudCategory: async () => [],
+    verifyCloudPath: async () => true,
     uploadFile: async (blob, id, category) => {
       calls.uploads++;
       return { path: `${account}/${category}/${id}-content-hash.mp3`, size: blob.size, sha256: 'content-hash', syncedAt: new Date().toISOString() };
@@ -38,7 +40,50 @@ test('automatic upload preserves the stable recording ID and saves verified clou
   assert.equal(state.workspace.tracks[0].syncStatus, 'cloud-synced');
 });
 
-test('interrupted replacement keeps the local original and old cloud reference, then retries cleanly', async () => {
+test('cloud reconciliation restores a missing voice reference on a device with no local audio and does not upload', async () => {
+  const state = setup({ config: { voice: { profile: 'masculine', bank: { masculine: [{ id: 'entry-1', audioId: 'voice-1', name: 'Welcome', favorite: true, transcript: 'Welcome back.' }], feminine: [] } }, tracks: [] }, files: [] });
+  const path = `${state.account}/voice/voice-1-1234567890abcdef1234.m4a`;
+  let uploads = 0;
+  const result = await state.run({
+    listCloudCategory: async category => category === 'voice' ? [{ path, name: 'voice-1-1234567890abcdef1234.m4a' }] : [],
+    verifyCloudPath: async value => { assert.equal(value, path); return true; },
+    uploadFile: async () => { uploads++; throw new Error('A cloud-only item must not upload.'); },
+  });
+  assert.equal(uploads, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(result.plan.missing[0].status, 'cloud-synced');
+  assert.equal(state.workspace.voice.bank.masculine[0].cloudPath, path);
+  assert.equal(state.workspace.voice.bank.masculine[0].name, 'Welcome');
+  assert.equal(state.workspace.voice.bank.masculine[0].favorite, true);
+  assert.equal(state.workspace.voice.bank.masculine[0].transcript, 'Welcome back.');
+});
+
+test('ambiguous cloud objects are not linked and are not mislabeled as a missing original', async () => {
+  const state = setup({ config: { tracks: [], voice: { bank: { masculine: [{ id: 'entry-1', audioId: 'voice-1', name: 'Welcome' }], feminine: [] } } }, files: [] });
+  const paths = [
+    `${state.account}/voice/voice-1-1234567890abcdef1234.m4a`,
+    `${state.account}/voice/voice-1-fedcba9876543210fedc.m4a`,
+  ];
+  const result = await state.run({ listCloudCategory: async () => paths.map(path => ({ path })), verifyCloudPath: async () => true });
+  assert.equal(result.plan.missing[0].status, 'cloud-match-ambiguous');
+  assert.equal(state.workspace.voice.bank.masculine[0].cloudPath, undefined);
+});
+
+test('a cloud listing failure pauses category uploads to avoid making duplicate files', async () => {
+  const state = setup();
+  let uploads = 0;
+  const result = await state.run({
+    listCloudCategory: async () => { throw new Error('temporary listing failure'); },
+    uploadFile: async () => { uploads++; throw new Error('Must wait for the listing retry.'); },
+  });
+  assert.equal(uploads, 0);
+  assert.equal(result.plan.jobs.length, 0);
+  assert.equal(result.plan.missing[0].status, 'cloud-check-failed');
+  assert.equal(result.cloudCheckErrors.length, 1);
+  assert.equal(state.workspace.tracks[0].hasFile, true, 'The local original remains available.');
+});
+
+test('interrupted replacement keeps the local original and old cloud reference, then retries without deleting cloud files', async () => {
   const oldPath = 'test-owner/audio/track-1-old-content.mp3';
   const state = setup({ config: { tracks: [{ id: 'track-1', name: 'Evening focus', hasFile: true, localUpdatedAt: Date.now(), storagePath: oldPath, cloudSyncedAt: '2020-01-01T00:00:00.000Z' }] } });
   const failed = await state.run({ uploadFile: async () => { state.calls.uploads++; throw new Error('temporary connection error'); } });
@@ -48,7 +93,7 @@ test('interrupted replacement keeps the local original and old cloud reference, 
   assert.equal(state.calls.removals.length, 0);
   assert.ok((await state.run()).completed === 1);
   assert.equal(state.calls.uploads, 2);
-  assert.deepEqual(state.calls.removals, [oldPath]);
+  assert.deepEqual(state.calls.removals, []);
   assert.equal(state.workspace.tracks[0].name, 'Evening focus');
   assert.equal(state.workspace.tracks[0].syncStatus, 'cloud-synced');
 });
