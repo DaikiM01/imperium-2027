@@ -2,6 +2,7 @@ import { supabase } from './supabase.js';
 import { getStorageUser } from './storage.js';
 import { validatePrivateAudioFile } from './privateAudioStorage.js';
 import { SHARED_MUSIC_BUCKET, SHARED_MUSIC_MAX_BYTES, sharedMusicObjectPath, sharedTrackMetadata } from './sharedMusicModel.js';
+import { validateSharedMusicBackup } from './sharedMusicBackupModel.js';
 
 const env = import.meta.env || {};
 const configuredKey = String(env.VITE_IMPERIUM_SHARED_MUSIC_LIBRARY_KEY || '');
@@ -54,6 +55,14 @@ async function digest(blob) {
   const result = await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
   return [...new Uint8Array(result)].map(value => value.toString(16).padStart(2, '0')).join('');
 }
+function base64FromBlob(blob) {
+  return blob.arrayBuffer().then(buffer => {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    return btoa(binary);
+  });
+}
 async function verifiedDownload(library, path, expectedHash) {
   currentUserOrThrow(library.userId);
   const { data, error } = await supabase.storage.from(SHARED_MUSIC_BUCKET).download(path);
@@ -103,6 +112,91 @@ export async function listSharedMusicTracks({ includeArchived = true } = {}) {
   const { data, error } = await query;
   if (error) throw new Error('Shared Music Bank records could not be loaded.');
   return { library, tracks: data || [] };
+}
+
+export async function exportSharedMusicBackup() {
+  const { library, tracks } = await listSharedMusicTracks({ includeArchived: true });
+  const objectFiles = new Map();
+  for (const track of tracks) {
+    currentUserOrThrow(library.userId);
+    const objectPath = String(track.object_path || '');
+    if (!objectPath || !track.sha256) throw new Error(`Shared track “${track.title || track.id}” is missing its verified object reference.`);
+    if (objectFiles.has(objectPath)) {
+      const previous = objectFiles.get(objectPath);
+      if (previous.sha256 !== String(track.sha256) || previous.size !== Number(track.byte_size)) {
+        throw new Error(`Shared track “${track.title || track.id}” conflicts with another saved reference to the same object.`);
+      }
+      continue;
+    }
+    const blob = await verifiedDownload(library, objectPath, track.sha256);
+    if (blob.size !== Number(track.byte_size)) throw new Error(`Shared track “${track.title || track.id}” has a size mismatch; no complete library backup was produced.`);
+    objectFiles.set(objectPath, {
+      id: String(track.id), path: objectPath, type: String(track.content_type || blob.type || 'application/octet-stream'),
+      size: blob.size, sha256: String(track.sha256), data: await base64FromBlob(blob),
+    });
+  }
+  currentUserOrThrow(library.userId);
+  return {
+    format: 'imperium-shared-music', version: 1, createdAt: new Date().toISOString(), libraryId: library.id,
+    trackCount: tracks.length, objectCount: objectFiles.size,
+    tracks: tracks.map(track => ({ id: String(track.id), title: String(track.title || ''), artist: String(track.artist || ''),
+      sha256: String(track.sha256), objectPath: String(track.object_path), contentType: String(track.content_type || ''),
+      byteSize: Number(track.byte_size) || 0, createdAt: track.created_at || '', updatedAt: track.updated_at || '', archivedAt: track.archived_at || '' })),
+    audioFiles: [...objectFiles.values()], complete: true,
+  };
+}
+
+export async function restoreSharedMusicBackup(payload, { confirmSharedChanges = false } = {}) {
+  if (!confirmSharedChanges) throw new Error('Confirm that this restore may add or update tracks visible to both shared-library members.');
+  const library = await resolveLibrary();
+  const { tracks, files } = validateSharedMusicBackup(payload, library.id);
+  const restored = [];
+  for (const track of tracks) {
+    currentUserOrThrow(library.userId);
+    const hash = String(track?.sha256 || '').toLowerCase();
+    const path = String(track?.objectPath || '');
+    const file = files.get(path);
+    const byId = await supabase.from('imperium_shared_music_tracks').select(columns).eq('library_id', library.id).eq('id', track.id).maybeSingle();
+    if (byId.error) throw new Error('The shared library could not be checked before restoring track metadata.');
+    if (byId.data && String(byId.data.sha256).toLowerCase() !== hash) {
+      throw new Error(`A different current track already uses the saved identifier for “${track.title}”. No metadata was changed.`);
+    }
+    const byHash = await findByHash(library.id, hash);
+    if (byHash && String(byHash.id) !== String(track.id)) {
+      throw new Error(`The same audio already exists under a different shared identifier (“${track.title}”). Review this conflict before restoring.`);
+    }
+    const bytes = Uint8Array.from(atob(String(file.data || '')), value => value.charCodeAt(0));
+    const blob = new Blob([bytes], { type: String(file.type || track.contentType || 'application/octet-stream') });
+    if (blob.size !== Number(track.byteSize) || await digest(blob) !== hash) {
+      throw new Error(`The audio file for “${track.title}” failed its integrity check.`);
+    }
+    let existingObject = await supabase.storage.from(SHARED_MUSIC_BUCKET).download(path);
+    if (!existingObject.data) {
+      const uploaded = await supabase.storage.from(SHARED_MUSIC_BUCKET).upload(path, blob, { contentType: String(track.contentType || blob.type), upsert: false });
+      if (uploaded.error) {
+        existingObject = await supabase.storage.from(SHARED_MUSIC_BUCKET).download(path);
+        if (!existingObject.data) throw new Error(`Could not restore “${track.title}”: ${uploaded.error.message || 'cloud upload failed'}`);
+      } else {
+        existingObject = await supabase.storage.from(SHARED_MUSIC_BUCKET).download(path);
+      }
+    }
+    if (!existingObject.data || existingObject.data.size !== blob.size || await digest(existingObject.data) !== hash) {
+      throw new Error(`The cloud copy for “${track.title}” could not be verified after restore.`);
+    }
+    currentUserOrThrow(library.userId);
+    const values = { title: String(track.title).trim().slice(0, 300), artist: String(track.artist || '').slice(0, 300),
+      object_path: path, sha256: hash, content_type: String(track.contentType || blob.type), byte_size: blob.size,
+      updated_at: new Date().toISOString(), archived_at: track.archivedAt || null };
+    if (byId.data) {
+      const { error } = await supabase.from('imperium_shared_music_tracks').update(values).eq('library_id', library.id).eq('id', track.id);
+      if (error) throw new Error(`Cloud audio for “${track.title}” was verified, but its metadata could not be restored.`);
+    } else {
+      const { error } = await supabase.from('imperium_shared_music_tracks').insert({ ...values, id: track.id, library_id: library.id, created_by: library.userId });
+      if (error) throw new Error(`Cloud audio for “${track.title}” was verified, but its metadata could not be added: ${error.message}`);
+    }
+    restored.push(String(track.id));
+  }
+  return { restoredCount: restored.length, libraryId: library.id };
 }
 
 export async function uploadSharedMusic(file, { title, artist = '', existingTrackId = '' } = {}) {

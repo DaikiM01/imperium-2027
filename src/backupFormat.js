@@ -7,29 +7,109 @@ export function workspaceBackup(workspace, records, audioFiles = [], ownerId = '
 export function collectCloudAudioReferences(workspace = {}) {
   const refs = [];
   for (const track of Array.isArray(workspace.audio?.tracks) ? workspace.audio.tracks : []) {
-    if (track?.id && track.storagePath && (track.cloudSyncedAt || track.cloudVerifiedAt)) refs.push({ id: String(track.id), path: String(track.storagePath), category: 'audio' });
-    if (track?.id && track.sharedTrackId && track.sharedStoragePath) refs.push({ id: String(track.id), path: String(track.sharedStoragePath), category: 'shared-music', sharedTrackId: String(track.sharedTrackId), sha256: String(track.sharedContentHash || '') });
+    if (track?.id && track.storagePath && (track.cloudSyncedAt || track.cloudVerifiedAt)) refs.push({ id: String(track.id), path: String(track.storagePath), category: 'audio', title: String(track.name || track.id), sha256: String(track.cloudHash || '') });
+    if (track?.id && track.sharedTrackId && track.sharedStoragePath) refs.push({ id: String(track.id), path: String(track.sharedStoragePath), category: 'shared-music', sharedTrackId: String(track.sharedTrackId), sha256: String(track.sharedContentHash || ''), title: String(track.name || track.id) });
   }
   const voice = workspace.audio?.voice || {};
   for (const profile of ['masculine', 'feminine']) {
     for (const entry of Array.isArray(voice.bank?.[profile]) ? voice.bank[profile] : []) {
       const path = entry?.cloudPath || entry?.previousCloudPath;
-      if (entry?.audioId && path) refs.push({ id: String(entry.audioId), path: String(path), category: 'voice' });
+      if (entry?.audioId && path) refs.push({ id: String(entry.audioId), path: String(path), category: 'voice', title: String(entry.name || entry.title || entry.audioId) });
     }
     const id = voice.recordings?.[profile], path = voice.cloudRecordings?.[profile];
-    if (id && path) refs.push({ id: String(id), path: String(path), category: 'voice' });
+    if (id && path) refs.push({ id: String(id), path: String(path), category: 'voice', title: String(voice.bank?.[profile]?.find(item => String(item.audioId) === String(id))?.name || id) });
   }
   for (const item of Array.isArray(workspace.audio?.privateAudioFiles) ? workspace.audio.privateAudioFiles : []) {
     const id = item?.audioId || item?.id, path = item?.storagePath || item?.cloudPath;
-    if (id && path && (item.cloudSyncedAt || item.cloudVerifiedAt)) refs.push({ id: String(id), path: String(path), category: String(item.category || 'custom') });
+    if (id && path && (item.cloudSyncedAt || item.cloudVerifiedAt)) refs.push({ id: String(id), path: String(path), category: String(item.category || 'custom'), title: String(item.name || item.title || id), sha256: String(item.cloudHash || '') });
   }
   const unique = new Map();
   for (const item of refs) unique.set(item.category + ':' + item.id, item);
   return [...unique.values()];
 }
 
+export function collectPrivateCloudAudioReferences(workspace = {}) {
+  return collectCloudAudioReferences(workspace).filter(reference => reference.category !== 'shared-music');
+}
+
+export function collectSharedAudioReferences(workspace = {}) {
+  return collectCloudAudioReferences(workspace).filter(reference => reference.category === 'shared-music');
+}
+
+async function sha256(blob) {
+  if (!globalThis.crypto?.subtle) throw new Error('Secure backup integrity checks are unavailable in this browser.');
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(hash)].map(value => value.toString(16).padStart(2, '0')).join('');
+}
+
+function encodeBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
+function countEmbeddedImages(value, seen = new Set()) {
+  if (typeof value === 'string') return value.startsWith('data:image/') ? 1 : 0;
+  if (!value || typeof value !== 'object' || seen.has(value)) return 0;
+  seen.add(value);
+  return Array.isArray(value)
+    ? value.reduce((sum, item) => sum + countEmbeddedImages(item, seen), 0)
+    : Object.values(value).reduce((sum, item) => sum + countEmbeddedImages(item, seen), 0);
+}
+
+export async function createPersonalBackup(workspace, records, ownerId, {
+  audioFiles = [], missingAssets = [], emergency = false, createdAt = new Date().toISOString(),
+} = {}) {
+  if (!ownerId) throw new Error('A signed-in account is required to create a personal backup.');
+  const encodedFiles = emergency ? [] : await Promise.all(audioFiles.map(async file => ({
+    id: String(file.id),
+    type: String(file.blob?.type || 'application/octet-stream'),
+    name: String(file.name || ''),
+    size: Number(file.blob?.size) || 0,
+    sha256: await sha256(file.blob),
+    data: encodeBase64(new Uint8Array(await file.blob.arrayBuffer())),
+  })));
+  const sharedReferences = collectSharedAudioReferences(workspace).map(reference => ({
+    id: reference.id, trackId: reference.sharedTrackId, path: reference.path, sha256: reference.sha256,
+  }));
+  const absent = Array.isArray(missingAssets) ? missingAssets : [];
+  const emergencyMissing = emergency ? [...new Map([
+    ...absent,
+    ...audioFiles.map(file => ({ kind: 'local-audio', id: String(file.id), title: String(file.name || file.id), reason: 'Audio bytes are excluded from emergency data-only backup.' })),
+    ...collectPrivateCloudAudioReferences(workspace).map(reference => ({ kind: 'private-audio-reference', id: reference.id,
+      title: reference.title || reference.id, reason: 'Audio bytes are excluded from emergency data-only backup.' })),
+  ].map(item => [item.kind + ':' + item.id, item])).values()] : [];
+  const completeness = emergency ? 'data-only' : absent.length ? 'incomplete' : sharedReferences.length ? 'requires-shared-library-backup' : 'complete';
+  return {
+    format: 'imperium-workspace', version: 2, backupType: emergency ? 'emergency-data-only' : 'personal',
+    createdAt, ownerId, workspace, research: researchBackup(records), audioFiles: emergency ? [] : encodedFiles,
+    sharedReferences, missingAssets: emergency ? emergencyMissing : absent,
+    inventory: {
+      workspaceRecords: Object.keys(workspace || {}).length,
+      researchRecords: Array.isArray(records) ? records.length : 0,
+      privateAudioFilesIncluded: emergency ? 0 : encodedFiles.length,
+      privateAudioBytesIncluded: emergency ? 0 : audioFiles.reduce((sum, file) => sum + (Number(file.blob?.size) || 0), 0),
+      imagesIncluded: countEmbeddedImages([workspace, records]),
+      sharedReferences: sharedReferences.length,
+      missingAssets: emergency ? emergencyMissing.length : absent.length,
+    },
+    completeness,
+  };
+}
+
+export async function verifyBackupAudioIntegrity(audioFiles = []) {
+  for (const file of audioFiles) {
+    if (!file?.sha256) continue; // Version 1 backups predate per-file hashes.
+    const actual = await sha256(file.blob);
+    if (actual !== String(file.sha256).toLowerCase() || Number(file.size) !== file.blob.size) {
+      throw new Error(`Audio file “${file.name || file.id}” failed its backup integrity check.`);
+    }
+  }
+  return true;
+}
+
 export function parseWorkspaceBackup(value) {
-  if (!value || value.format !== 'imperium-workspace' || value.version !== 1) {
+  if (!value || value.format !== 'imperium-workspace' || ![1, 2].includes(value.version)) {
     throw new Error('Choose an IMPERIUM workspace backup.');
   }
   const w = value.workspace;
@@ -45,9 +125,34 @@ export function parseWorkspaceBackup(value) {
       throw new Error('Invalid audio file in backup.');
     }
     const bytes = Uint8Array.from(atob(file.data), c => c.charCodeAt(0));
-    return { id: file.id, blob: new Blob([bytes], { type: file.type }) };
+    if (value.version === 2 && (Number(file.size) !== bytes.byteLength || !/^[a-f0-9]{64}$/i.test(String(file.sha256 || '')))) {
+      throw new Error('The backup audio inventory is damaged or incomplete.');
+    }
+    return { id: file.id, name: String(file.name || ''), blob: new Blob([bytes], { type: file.type }), ...(value.version === 2 ? { size: Number(file.size), sha256: String(file.sha256).toLowerCase() } : {}) };
   });
-  return { workspace: w, records: parseResearchBackup(value.research), audioFiles, ownerId: typeof value.ownerId === 'string' ? value.ownerId : '' };
+  const parsed = { workspace: w, records: parseResearchBackup(value.research), audioFiles, ownerId: typeof value.ownerId === 'string' ? value.ownerId : '' };
+  if (value.version === 1) return parsed;
+  if (!parsed.ownerId || !['personal', 'emergency-data-only'].includes(value.backupType)) throw new Error('This personal backup is missing its account or backup type.');
+  if (value.sharedReferences && !Array.isArray(value.sharedReferences)) throw new Error('Invalid shared-library references in backup.');
+  if (value.missingAssets && !Array.isArray(value.missingAssets)) throw new Error('Invalid missing-asset report in backup.');
+  return { ...parsed, createdAt: String(value.createdAt || ''), backupType: value.backupType,
+    sharedReferences: value.sharedReferences || [], missingAssets: value.missingAssets || [], inventory: value.inventory || {}, completeness: value.completeness || 'unknown' };
+}
+
+export function personalBackupPreview(backup) {
+  const workspace = backup?.workspace || {};
+  const list = key => Array.isArray(workspace[key]) ? workspace[key].length : 0;
+  return {
+    createdAt: backup?.createdAt || '',
+    type: backup?.backupType || 'legacy',
+    trades: list('trades'), habits: list('habits'), journalEntries: list('journal'), boardItems: list('board'),
+    researchRecords: Array.isArray(backup?.records) ? backup.records.length : 0,
+    privateAudioFiles: Array.isArray(backup?.audioFiles) ? backup.audioFiles.length : 0,
+    images: Number(backup?.inventory?.imagesIncluded) || countEmbeddedImages([workspace, backup?.records]),
+    sharedReferences: Array.isArray(backup?.sharedReferences) ? backup.sharedReferences.length : 0,
+    missingAssets: Array.isArray(backup?.missingAssets) ? backup.missingAssets.length : 0,
+    completeness: backup?.completeness || 'legacy backup — media inventory unavailable',
+  };
 }
 
 async function encodeAudio(file) {

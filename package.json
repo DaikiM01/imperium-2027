@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/finalize-pwa-build.mjs",
     "preview": "vite preview",
     "test": "node --test --test-concurrency=1",
     "test:privacy": "node --test tests/privacy-isolation.integration.test.js",
