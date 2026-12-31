@@ -27,6 +27,7 @@ const assets = [...files].sort();
 const version = createHash('sha256').update(`${packageJson.version}\n${assets.join('\n')}`).digest('hex').slice(0, 12);
 const swTemplate = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8');
 const sw = swTemplate.replace('__IMPERIUM_CACHE_NAME__', `imperium-shell-${packageJson.version}-${version}`)
+  .replace('__IMPERIUM_BUILD_VERSION__', `${packageJson.version}+${version}`)
   .replace('__IMPERIUM_APP_ASSETS__', JSON.stringify(assets));
 await writeFile(join(root, 'sw.js'), sw);
 console.log(`Prepared versioned IMPERIUM shell (${assets.length} public assets).`);

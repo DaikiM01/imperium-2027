@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceTimeZone, formatLocalTime, normalizePersonalization, removeUploadedBackground } from '../src/personalization.js';
+import { deviceTimeZone, formatLocalTime, normalizePersonalization, removeUploadedBackground, mobileNavigationChoices, setMobileNavigationDestination, moveMobileNavigation, defaultMobileNavigation, quickRecordChoices, toggleQuickRecordAction, moveQuickRecordAction, backgroundFor } from '../src/personalization.js';
 
 test('time preference defaults to 24-hour and normalizes only supported formats', () => {
   assert.equal(normalizePersonalization({}).timeFormat, '24h');
@@ -35,4 +35,27 @@ test('built-in backgrounds cannot be deleted from the uploaded gallery', () => {
   const result = removeUploadedBackground(input, 'celestial');
   assert.deepEqual(result.gallery, input.gallery);
   assert.deepEqual(result.backgrounds, input.backgrounds);
+});
+
+test('mobile navigation stays at three unique account-scoped destinations and resets safely', () => {
+  const defaults = normalizePersonalization({}).mobileNav;
+  assert.deepEqual(defaults, defaultMobileNavigation);
+  assert.equal(new Set(defaults).size, 3);
+  assert.deepEqual(setMobileNavigationDestination(defaults, 0, defaults[2]), [defaults[2], defaults[1], defaults[0]]);
+  assert.deepEqual(moveMobileNavigation(defaults, 2, -1), ['Habits','Trading zone','The Forge']);
+  assert.ok(mobileNavigationChoices.includes('Nocturne'));
+});
+test('Quick Record actions remain editable, ordered, unique, and nonempty', () => {
+  const prefs = normalizePersonalization({});
+  assert.equal(prefs.quickRecordActions.length, quickRecordChoices.length);
+  const removed = toggleQuickRecordAction(prefs.quickRecordActions, 'trade', false);
+  assert.ok(!removed.includes('trade'));
+  assert.ok(removed.length);
+  assert.deepEqual(moveQuickRecordAction(removed, 0, 1), [removed[1], removed[0], ...removed.slice(2)]);
+});
+test('mobile background inherits desktop section choice unless a mobile override exists', () => {
+  const prefs = normalizePersonalization({ theme:'chosen', backgrounds:{Home:'nocturne'}, mobileBackgrounds:{Habits:'embers'} });
+  assert.equal(backgroundFor(prefs, 'Home', {mobile:true}).id, 'nocturne');
+  assert.equal(backgroundFor(prefs, 'Habits', {mobile:true}).id, 'embers');
+  assert.equal(normalizePersonalization({}).wallpaperOpacity, 25);
 });

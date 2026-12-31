@@ -269,8 +269,24 @@ export function normalizeAudio(value) {
   const tracks = storedTracks === null ? base.tracks : source.catalogVersion ? storedTracks
     : [...storedTracks, ...base.tracks.filter(track => !storedTracks.some(old => old.id === track.id))];
   const storedPlaylists = normalizeAudioPlaylists(source.playlists);
-  const playlists = storedPlaylists === null ? base.playlists
-    : [...storedPlaylists, ...base.playlists.filter(playlist => !storedPlaylists.some(existing => existing.id === playlist.id))];
+  const hasVersionedPlaylistList = storedPlaylists !== null && Number(source.catalogVersion) >= 1;
+  const deletedPlaylistIds = new Set(Array.isArray(source.deletedPlaylistIds) ? source.deletedPlaylistIds.filter(id => typeof id === 'string') : []);
+  const requestedRestoreIds = new Set(Array.isArray(source.restoredPlaylistIds) ? source.restoredPlaylistIds.filter(id => typeof id === 'string' && id) : []);
+  // Catalog v1 persisted the full built-in playlist list. An omitted built-in
+  // ID from that version therefore means it was intentionally removed.
+  if (hasVersionedPlaylistList) {
+    const storedIds = new Set(storedPlaylists.map(playlist => playlist.id));
+    for (const playlist of base.playlists) if (!storedIds.has(playlist.id)) deletedPlaylistIds.add(playlist.id);
+    // Only a deliberate restore request paired with that same playlist record
+    // can clear one tombstone. Other deleted defaults and custom playlists stay
+    // deleted, even when normalizing old snapshots.
+    for (const id of requestedRestoreIds) if (storedIds.has(id) && deletedPlaylistIds.has(id)) deletedPlaylistIds.delete(id);
+  }
+  const restoredPlaylistIds = storedPlaylists === null ? [] : [...requestedRestoreIds]
+    .filter(id => storedPlaylists.some(playlist => playlist.id === id));
+  const playlists = (storedPlaylists === null ? base.playlists : hasVersionedPlaylistList ? storedPlaylists
+    : [...storedPlaylists, ...base.playlists.filter(playlist => !storedPlaylists.some(existing => existing.id === playlist.id))])
+    .filter(playlist => !deletedPlaylistIds.has(playlist.id));
   const inputVoice = isRecord(source.voice) ? source.voice : {};
   const inputDeviceVoices = isRecord(inputVoice.deviceVoices) ? inputVoice.deviceVoices : {};
   const inputRecordings = isRecord(inputVoice.recordings) ? inputVoice.recordings : {};
@@ -292,7 +308,8 @@ export function normalizeAudio(value) {
     rotationState: { ...base.voice.rotationState, ...inputRotationState },
     fixedRecordingIds: { ...base.voice.fixedRecordingIds, ...inputFixedRecordingIds },
     timeGreetings: { ...base.voice.timeGreetings, ...inputTimeGreetings } },
-    catalogVersion: 1, tracks, playlists,
+    catalogVersion: 2, tracks, playlists, deletedPlaylistIds: [...deletedPlaylistIds],
+    restoredPlaylistIds: restoredPlaylistIds.length ? restoredPlaylistIds : undefined,
     profilePlaylists: { ...base.profilePlaylists, ...profilePlaylists },
     sectionPlaylists: { ...base.sectionPlaylists, ...sectionPlaylists },
     nocturne: { ...base.nocturne, ...inputNocturne,
@@ -316,13 +333,33 @@ export function normalizeAudio(value) {
 export function createPlaylist(config, name, id) {
   const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
   const cleanName = typeof name === 'string' ? name.trim() : '';
-  if (!cleanName || !id || playlists.some(playlist => playlist.id === id)) return config;
+  if (!cleanName || !id || playlists.some(playlist => playlist.id === id) || (config?.deletedPlaylistIds || []).includes(id)) return config;
   return { ...config, playlists: [...playlists, { id, name: cleanName, trackIds: [] }] };
 }
 export function renamePlaylist(config, id, name) {
   const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
   if (!playlists.some(playlist => playlist.id === id)) return config;
   return { ...config, playlists: playlists.map(playlist => playlist.id === id ? { ...playlist, name: String(name ?? '') } : playlist) };
+}
+export function updatePlaylistMetadata(config, id, patch = {}) {
+  const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
+  const current = playlists.find(playlist => playlist.id === id);
+  if (!current || !isRecord(patch)) return config;
+  const next = { ...current };
+  if (Object.hasOwn(patch, 'name')) {
+    const name = typeof patch.name === 'string' ? patch.name.trim() : '';
+    if (!name) return config;
+    next.name = name.slice(0, 120);
+  }
+  if (Object.hasOwn(patch, 'description')) next.description = typeof patch.description === 'string' ? patch.description.slice(0, 1200) : '';
+  if (Object.hasOwn(patch, 'cover')) next.cover = typeof patch.cover === 'string' ? patch.cover : '';
+  return { ...config, playlists: playlists.map(playlist => playlist.id === id ? next : playlist) };
+}
+export function duplicatePlaylist(config, id, newId) {
+  const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
+  const source = playlists.find(playlist => playlist.id === id);
+  if (!source || !newId || playlists.some(playlist => playlist.id === newId) || (config.deletedPlaylistIds || []).includes(newId)) return config;
+  return { ...config, playlists: [...playlists, { ...source, id: newId, name: `${source.name} · copy`, trackIds: [...(source.trackIds || [])] }] };
 }
 export function movePlaylist(config, id, offset) {
   const playlists = Array.isArray(config?.playlists) ? [...config.playlists] : [];
@@ -333,13 +370,24 @@ export function movePlaylist(config, id, offset) {
 }
 export function deletePlaylist(config, id) {
   const playlists = Array.isArray(config?.playlists) ? config.playlists : [];
-  if (!playlists.some(playlist => playlist.id === id) || playlists.length <= 1) return config;
+  if (!playlists.some(playlist => playlist.id === id)) return config;
   const remaining = playlists.filter(playlist => playlist.id !== id), fallback = remaining[0]?.id || '';
   const profilePlaylists = Object.fromEntries(Object.entries(isRecord(config.profilePlaylists) ? config.profilePlaylists : {})
     .map(([profile, playlistId]) => [profile, playlistId === id ? fallback : playlistId]));
   const sectionPlaylists = Object.fromEntries(Object.entries(isRecord(config.sectionPlaylists) ? config.sectionPlaylists : {})
     .map(([section, playlistId]) => [section, playlistId === id ? (fallback || 'profile:ambience') : playlistId]));
-  return { ...config, playlists: remaining, profilePlaylists, sectionPlaylists };
+  return { ...config, playlists: remaining, profilePlaylists, sectionPlaylists,
+    deletedPlaylistIds: [...new Set([...(Array.isArray(config.deletedPlaylistIds) ? config.deletedPlaylistIds.filter(value => typeof value === 'string') : []), id])] };
+}
+export function restoreDeletedPlaylist(config, playlist) {
+  if (!isRecord(playlist) || typeof playlist.id !== 'string' || !playlist.id.trim()) return config;
+  const normalized = normalizeAudio(config);
+  const id = playlist.id.trim();
+  if (!normalized.deletedPlaylistIds.includes(id) || normalized.playlists.some(item => item.id === id)) return config;
+  const restored = normalizeAudioPlaylists([playlist])?.[0];
+  if (!restored || restored.id !== id) return config;
+  return { ...normalized, playlists: [...normalized.playlists, restored],
+    restoredPlaylistIds: [...new Set([...(normalized.restoredPlaylistIds || []), id])] };
 }
 export function setPlaylistTrack(config, playlistId, trackId, included) {
   const playlists = Array.isArray(config?.playlists) ? config.playlists : [];

@@ -3,7 +3,7 @@ import { X, Check, Trash2 } from 'lucide-react';
 import { readPicture } from './storage';
 import { dayKey } from './data';
 
-export function Editor({ title, children, onClose, onSave, onDelete, initialPicture = '', className = '' }) {
+export function Editor({ title, children, onClose, onSave, onDelete, initialPicture = '', className = '', saveLabel = 'Save' }) {
   const [picture, setPicture] = useState(initialPicture);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export function Editor({ title, children, onClose, onSave, onDelete, initialPict
         <div className="dialog-actions">
           {onDelete && <button type="button" className="danger-button" onClick={remove} disabled={busy || saving}><Trash2 size={15}/> {confirmDelete ? 'Confirm delete' : 'Delete'}</button>}
           <button type="button" className="outline-button dialog-cancel" onClick={onClose} disabled={busy || saving}>Cancel</button>
-          <button type="submit" className="gold-button" disabled={busy || saving}><Check size={16}/> {saving ? 'Saving…' : busy ? 'Processing…' : 'Save'}</button>
+          <button type="submit" className="gold-button" disabled={busy || saving}><Check size={16}/> {saving ? 'Saving…' : busy ? 'Processing…' : saveLabel}</button>
         </div>
       </form>
     </section>

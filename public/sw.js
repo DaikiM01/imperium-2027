@@ -1,5 +1,6 @@
 const CACHE_PREFIX = 'imperium-shell-';
 const CACHE_NAME = '__IMPERIUM_CACHE_NAME__';
+const BUILD_VERSION = '__IMPERIUM_BUILD_VERSION__';
 const APP_ASSETS = __IMPERIUM_APP_ASSETS__;
 const ASSET_SET = new Set(APP_ASSETS.map(path => new URL(path, self.location.origin).href));
 
@@ -20,6 +21,7 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data?.type === 'IMPERIUM_APPLY_UPDATE') self.skipWaiting();
+  if (event.data?.type === 'IMPERIUM_GET_VERSION') event.ports?.[0]?.postMessage({ version: BUILD_VERSION });
 });
 
 self.addEventListener('fetch', event => {

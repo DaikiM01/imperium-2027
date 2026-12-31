@@ -37,10 +37,21 @@ test('service worker does not activate an update until explicitly instructed', (
   assert.match(serviceWorker, /if \(event\.data\?\.type === 'IMPERIUM_APPLY_UPDATE'\) self\.skipWaiting\(\)/);
 });
 
-test('application update waits for an explicit click and blocks while edits or dialogs are active', () => {
-  assert.match(pwaClient, /document\.querySelector\('\.dialog-backdrop, \.page-content form'\)/);
+test('application updates stay in Settings, require explicit install, and preserve safe-update checks', () => {
+  assert.match(pwaClient, /return null;/);
+  assert.doesNotMatch(pwaClient, /<aside className="pwa-update-notice"/);
+  assert.match(pwaClient, /PwaUpdateSettingsPanel/);
   assert.match(pwaClient, /document\.activeElement\?\.matches/);
-  assert.match(pwaClient, /workspace-save-status\.saving, \.workspace-save-status\.error, \.workspace-save-status\.conflict/);
-  assert.match(pwaClient, /if \(!safe \|\| !registration\?\.waiting\) return/);
+  assert.match(pwaClient, /settings-editor \.dialog-form/);
+  assert.match(pwaClient, /activeWorkout/);
+  assert.match(pwaClient, /pendingOperations/);
   assert.match(pwaClient, /postMessage\(\{ type: 'IMPERIUM_APPLY_UPDATE' \}\)/);
+  assert.match(serviceWorker, /IMPERIUM_GET_VERSION/);
+  assert.match(buildScript, /replace\('__IMPERIUM_BUILD_VERSION__'/);
+});
+
+test('unchanged source builds use a stable application version rather than timestamp churn', async () => {
+  const vite = await readFile(new URL('../vite.config.js', import.meta.url), 'utf8');
+  assert.match(vite, /process\.env\.IMPERIUM_BUILD_VERSION \|\| packageJson\.version/);
+  assert.doesNotMatch(vite, /new Date\(\)\.toISOString\(\)/);
 });
