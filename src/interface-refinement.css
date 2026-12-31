@@ -90,6 +90,24 @@
 .workspace-save-dot { width:6px; height:6px; flex:none; border-radius:50%; background:#81765f; }
 .workspace-save-status.saving { color:#cbb278; }
 .workspace-save-status.saving .workspace-save-dot { background:#c5a059; box-shadow:0 0 8px #c5a05980; }
+.settings-update-trigger { position:relative; }
+.settings-update-trigger > i { position:absolute; top:5px; right:5px; width:7px; height:7px; border-radius:50%; background:#c5a059; box-shadow:0 0 7px #c5a059a0; }
+.pwa-update-settings { display:grid; gap:10px; padding:13px; margin-top:4px; }
+.pwa-update-settings dl { display:grid; gap:7px; margin:0; }
+.pwa-update-settings dl > div { display:flex; justify-content:space-between; gap:14px; border-bottom:1px solid #2b2821; padding-bottom:5px; }
+.pwa-update-settings dt { color:#aaa08e; font-size:11px; }
+.pwa-update-settings dd { color:#e0d2b2; font-size:11px; text-align:right; margin:0; overflow-wrap:anywhere; }
+.pwa-update-settings .pwa-readiness-head { display:flex; justify-content:space-between; align-items:center; color:#c7a35c; }
+.pwa-update-settings .pwa-readiness-head h3 { margin:3px 0 0; color:#e7dec9; font:16px Georgia,serif; }
+.pwa-update-settings .pwa-readiness-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.pwa-update-settings .pwa-readiness-actions button { min-height:42px; }
+.save-changes-control { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:8px 0; }
+.save-changes-control > button { min-height:44px; }
+.save-changes-control .form-note, .save-changes-control .form-error { margin:0; }
+.workspace-save-status.pending { color:#d5b76e; }
+.workspace-save-status.pending .workspace-save-dot { background:#c5a059; box-shadow:0 0 7px #c5a05970; }
+.workspace-save-status.device { color:#c6bca8; }
+.workspace-save-status.device .workspace-save-dot { background:#898273; }
 .workspace-save-status.saved .workspace-save-dot { background:#8c9b78; }
 .workspace-save-status.error,.workspace-save-status.conflict { justify-content:flex-start; color:#dbb69f; }
 .workspace-save-status.error .workspace-save-dot,.workspace-save-status.conflict .workspace-save-dot { background:#a8574e; }

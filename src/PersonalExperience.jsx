@@ -7,6 +7,7 @@ import { newId } from './Editor';
 import { displayGreeting } from './timeGreeting.js';
 import { Laurel } from './ImperialArt';
 import { moveInspiration, normalizeInspirations } from './visionBoardModel.js';
+import { SaveChangesButton } from './PwaFoundation.jsx';
 
 export function PhoenixMark({size = 48}) {
   return <svg width={size} height={size} viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -41,7 +42,16 @@ function EyeOverlay({eyes}) {
 }
 export function AmbientBackground({prefs, page, reduced}) {
   const layer = useRef(null);
-  const bg = backgroundFor(prefs, page);
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 700px)');
+    const change = event => setMobile(event.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  const bg = backgroundFor(prefs, page, { mobile });
+  const workSection = ['Habits','The Forge','Trading zone','Infinite Sequence','Academy','Personal journal','Vision board'].includes(page);
+  const wallpaperOpacity = prefs.adaptiveIntensity && workSection ? prefs.wallpaperOpacity * .5 : prefs.wallpaperOpacity;
   useEffect(() => {
     const el = layer.current;
     if (!el || reduced || !prefs.effects || !window.matchMedia('(pointer: fine)').matches) return;
@@ -60,7 +70,9 @@ export function AmbientBackground({prefs, page, reduced}) {
     return () => { window.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', reset); reset(); };
   }, [prefs.effects, prefs.motion, reduced]);
   return <div ref={layer} className={'ambient-background ' + (prefs.effects && !reduced ? 'ambient-active' : '')} aria-hidden="true"
-    style={{'--bg-bright': prefs.brightness + '%', '--bg-blur': prefs.blur + 'px', '--bg-shade': prefs.darkness / 100, '--bg-overlay': prefs.overlay / 100}}>
+    style={{'--bg-bright': prefs.brightness + '%', '--bg-blur': prefs.blur + 'px', '--bg-shade': prefs.darkness / 100, '--bg-overlay': prefs.overlay / 100,
+      '--wallpaper-opacity': wallpaperOpacity / 100, '--wallpaper-fit': prefs.wallpaperFit,
+      '--wallpaper-x': prefs.focalX + '%', '--wallpaper-y': prefs.focalY + '%', '--wallpaper-fade': (100 - prefs.wallpaperFade * .24) + '%'}}>
     <div className="ambient-image" style={{backgroundImage:'url(' + JSON.stringify(bg.image) + ')'}}>
       {!reduced && prefs.effects && prefs.eyes?.imageId === bg.id && prefs.eyes.enabled && <EyeOverlay eyes={{...prefs.eyes, image:bg.image}}/>}
     </div>
@@ -90,8 +102,9 @@ export function PersonalHome({prefs, go, model}) {
     </div>
   </section>;
 }
-export function PersonalizationView({prefs, update, reduced}) {
+export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
   const [section, setSection] = useState('Home');
+  const [mobileAssignment, setMobileAssignment] = useState(false);
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
   const [quoteText, setQuoteText] = useState('');
@@ -171,15 +184,31 @@ export function PersonalizationView({prefs, update, reduced}) {
             value={eyes[key]} onChange={e => patchEyes({[key]:+e.target.value})}/><span>{eyes[key]}%</span></label>)}
       </div>}
       <div className="personal-apply"><label>Section<select value={section} onChange={e => setSection(e.target.value)}>{backgroundSections.map(s => <option key={s}>{s}</option>)}</select></label>
-        <button className="gold-button" disabled={!previewBg} onClick={() => { patch({backgrounds:{...prefs.backgrounds, [section]:preview}}); setMessage('Background applied to ' + section + '.'); }}>Apply background</button></div>
+        <label className="studio-toggle mobile-wallpaper-toggle"><span>Apply to mobile only</span><input type="checkbox" checked={mobileAssignment} onChange={e => setMobileAssignment(e.target.checked)}/></label>
+        <button className="gold-button" disabled={!previewBg} onClick={() => {
+          const key = mobileAssignment ? 'mobileBackgrounds' : 'backgrounds';
+          patch({[key]:{...(prefs[key] || {}), [section]:preview}});
+          setMessage((mobileAssignment ? 'Mobile background' : 'Background') + ' applied to ' + section + '.');
+        }}>Apply background</button>
+        <button type="button" className="text-link" onClick={() => {
+          const key = mobileAssignment ? 'mobileBackgrounds' : 'backgrounds';
+          const next = {...(prefs[key] || {})}; delete next[section]; patch({[key]:next});
+          setMessage('The ' + section + ' override was removed. It now inherits the account background.');
+        }}>Use inherited background</button>
+      </div>
+      <p className="form-note">Section-specific assignments inherit the account background when removed. Uploaded originals remain in your private workspace.</p>
       {message && <p role="status">{message}</p>}
     </section>
     <section className="panel"><div className="eyebrow">DISPLAY</div><h2>Motion & lighting</h2>
       <label className="studio-toggle">Interactive lighting and parallax<input type="checkbox" checked={prefs.effects} onChange={e => patch({effects:e.target.checked})}/></label>
       {reduced && <p>Reduced effects are active. Background motion is disabled.</p>}
-      {[['motion','Motion intensity'],['brightness','Brightness'],['darkness','Darkness'],['blur','Blur'],['overlay','Overlay intensity']].map(([key,label]) =>
+      <label className="studio-toggle">Reduce wallpaper intensity in workspaces<input type="checkbox" checked={prefs.adaptiveIntensity} onChange={e => patch({adaptiveIntensity:e.target.checked})}/></label>
+      {[['wallpaperOpacity','Wallpaper visibility'],['wallpaperFade','Soft edge fade'],['focalX','Image focal point · horizontal'],['focalY','Image focal point · vertical'],['motion','Motion intensity'],['brightness','Brightness'],['darkness','Darkness'],['blur','Blur'],['overlay','Overlay intensity']].map(([key,label]) =>
         <label className="personal-slider" key={key}>{label}<input type="range" min="0" max={key === 'blur' ? 20 : 100} value={prefs[key]} onChange={e => patch({[key]:Number(e.target.value)})}/><span>{prefs[key]}{key === 'blur' ? 'px' : '%'}</span></label>)}
+      <label className="personal-field">Image fitting<select value={prefs.wallpaperFit} onChange={event => patch({wallpaperFit:event.target.value})}><option value="cover">Fill screen</option><option value="contain">Show full image</option></select></label>
+      <button type="button" className="text-link" onClick={() => patch({wallpaperOpacity:25,wallpaperFade:65,wallpaperFit:'cover',focalX:50,focalY:50,blur:0,darkness:45,overlay:35})}>Reset background effects</button>
     </section>
+    {onSaveChanges && <SaveChangesButton onSaveChanges={onSaveChanges}/>}
   </div>;
 }
 export function PersonalInspiration({prefs, model, open, updateModel}) {

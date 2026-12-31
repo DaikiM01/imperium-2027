@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultAudio, normalizeAudio, playlistForSection, nextUnplayedId, greetingFor, greetings, attemptPlayback,
-  catalogLabels, isPlayable, playableIds, assignSectionTrack, supportedMusicLink, createPlaylist, renamePlaylist,
-  movePlaylist, deletePlaylist, setPlaylistTrack, movePlaylistTrack } from '../src/audioModel.js';
+  catalogLabels, isPlayable, playableIds, assignSectionTrack, supportedMusicLink, createPlaylist, renamePlaylist, duplicatePlaylist, updatePlaylistMetadata,
+  movePlaylist, deletePlaylist, restoreDeletedPlaylist, setPlaylistTrack, movePlaylistTrack } from '../src/audioModel.js';
 import { workspaceBackup, parseWorkspaceBackup } from '../src/backupFormat.js';
 
 test('audio is silent by default and section mappings follow profile selections', () => {
@@ -81,15 +81,56 @@ test('workspace restore accepts embedded audio and rejects invalid files', async
 });
 
 
-test('audio normalization adds requested playlists without replacing account playlists or assignments', () => {
+test('legacy audio normalization adds playlists once without replacing account playlists or assignments', () => {
   const custom = { id: 'custom', name: 'Personal set', trackIds: ['owned-track'] };
-  const source = { ...defaultAudio(), playlists: [custom], sectionPlaylists: { ...defaultAudio().sectionPlaylists, Atmosphere: 'custom' } };
+  const { catalogVersion, ...legacy } = defaultAudio();
+  const source = { ...legacy, playlists: [custom], sectionPlaylists: { ...defaultAudio().sectionPlaylists, Atmosphere: 'custom' } };
   const normalized = normalizeAudio(source);
   assert.equal(normalized.playlists.find(p => p.id === 'custom').trackIds[0], 'owned-track');
   assert.ok(['Trading', 'Focus', 'Journaling', 'Meditation', 'Morning Routine', 'Motivation', 'Night']
     .every(name => normalized.playlists.some(p => p.name === name)));
   assert.equal(normalized.sectionPlaylists.Atmosphere, 'custom');
   assert.deepEqual(normalized.tracks.map(t => t.id), source.tracks.map(t => t.id));
+});
+
+test('deleted built-in playlists stay deleted after refresh and stale older-client snapshots', () => {
+  const initial = defaultAudio();
+  const removed = deletePlaylist(initial, 'vault-night');
+  assert.ok(!removed.playlists.some(playlist => playlist.id === 'vault-night'));
+  assert.ok(removed.deletedPlaylistIds.includes('vault-night'));
+  const refreshed = normalizeAudio(removed);
+  assert.ok(!refreshed.playlists.some(playlist => playlist.id === 'vault-night'));
+  // An older version may append its built-in list while preserving unknown fields.
+  const staleOlderClientWrite = { ...refreshed, playlists: [...refreshed.playlists, initial.playlists.find(playlist => playlist.id === 'vault-night')] };
+  const afterReconnection = normalizeAudio(staleOlderClientWrite);
+  assert.ok(!afterReconnection.playlists.some(playlist => playlist.id === 'vault-night'));
+  assert.equal(afterReconnection.deletedPlaylistIds.filter(id => id === 'vault-night').length, 1);
+});
+
+test('explicit playlist recovery restores only the selected stable ID and preserves unrelated tombstones', () => {
+  let config = defaultAudio();
+  config = createPlaylist(config, 'Custom archive', 'custom-archive');
+  config = deletePlaylist(deletePlaylist(config, 'vault-night'), 'custom-archive');
+  const archivedCustom = { id: 'custom-archive', name: 'Custom archive', description: 'Recovered only on request', trackIds: ['track-x'] };
+  const restored = restoreDeletedPlaylist(config, archivedCustom);
+  assert.ok(restored.playlists.some(playlist => playlist.id === 'custom-archive'));
+  assert.ok(restored.deletedPlaylistIds.includes('vault-night'));
+  assert.ok(restored.restoredPlaylistIds.includes('custom-archive'));
+  const normalized = normalizeAudio(restored);
+  assert.ok(normalized.playlists.some(playlist => playlist.id === 'custom-archive'));
+  assert.ok(!normalized.deletedPlaylistIds.includes('custom-archive'));
+  assert.ok(normalized.deletedPlaylistIds.includes('vault-night'));
+  assert.equal(normalized.playlists.filter(playlist => playlist.id === 'custom-archive').length, 1);
+});
+
+test('playlist recovery requires a matching tombstone and never duplicates an active playlist', () => {
+  const config = defaultAudio();
+  assert.equal(restoreDeletedPlaylist(config, { id: 'vault-night', name: 'Night' }), config);
+  const deleted = deletePlaylist(config, 'vault-night');
+  const active = { ...deleted, playlists: [...deleted.playlists, { id: 'vault-night', name: 'Reappeared', trackIds: [] }] };
+  const recovered = restoreDeletedPlaylist(active, { id: 'vault-night', name: 'Night', trackIds: [] });
+  assert.equal(recovered.playlists.filter(playlist => playlist.id === 'vault-night').length, 1);
+  assert.ok(recovered.restoredPlaylistIds.includes('vault-night'));
 });
 
 test('playlist creation, rename, reorder, track management and deletion preserve assignments safely', () => {
@@ -110,5 +151,22 @@ test('playlist creation, rename, reorder, track management and deletion preserve
   assert.equal(removed.playlists.some(item => item.id === 'research'), false);
   assert.equal(removed.profilePlaylists.ambience, removed.playlists[0].id);
   assert.equal(removed.sectionPlaylists.Atmosphere, removed.playlists[0].id);
-  assert.equal(deletePlaylist({ playlists: [{ id: 'only' }] }, 'only').playlists.length, 1);
+  const onlyPlaylistDeleted = deletePlaylist({ playlists: [{ id: 'only' }] }, 'only');
+  assert.equal(onlyPlaylistDeleted.playlists.length, 0);
+  assert.deepEqual(onlyPlaylistDeleted.deletedPlaylistIds, ['only']);
+});
+
+test('playlist metadata and duplication preserve stable IDs, track references, and independent ordering', () => {
+  let config = defaultAudio();
+  config = createPlaylist(config, 'Focus edit', 'focus-edit');
+  config = setPlaylistTrack(config, 'focus-edit', 'track-one', true);
+  config = updatePlaylistMetadata(config, 'focus-edit', { description: 'Deep focus', cover: 'data:image/jpeg;base64,cover' });
+  assert.equal(config.playlists.find(item => item.id === 'focus-edit').description, 'Deep focus');
+  assert.equal(config.playlists.find(item => item.id === 'focus-edit').cover, 'data:image/jpeg;base64,cover');
+  const copied = duplicatePlaylist(config, 'focus-edit', 'focus-copy');
+  assert.equal(copied.playlists.find(item => item.id === 'focus-copy').trackIds[0], 'track-one');
+  assert.equal(copied.playlists.find(item => item.id === 'focus-copy').name, 'Focus edit · copy');
+  const changedCopy = movePlaylistTrack(copied, 'focus-copy', 'track-one', 1);
+  assert.deepEqual(changedCopy.playlists.find(item => item.id === 'focus-edit').trackIds, ['track-one']);
+  assert.equal(updatePlaylistMetadata(config, 'missing', { name: 'Nope' }), config);
 });

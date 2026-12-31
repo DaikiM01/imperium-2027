@@ -41,7 +41,7 @@ import { normalizePersonalization, themes } from './personalization';
 import { AUDI_ALTERNATE_IMAGE, createDefaultFeaturedReward, createDefaultInspirations, deleteInspiration, moveBoardItem, normalizeFeaturedReward, normalizeInspirations, upsertInspiration } from './visionBoardModel.js';
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
 import { RecoveryBoundary } from './RecoveryBoundary.jsx';
-import { PwaReadinessPanel, PwaUpdateNotice } from './PwaFoundation.jsx';
+import { PwaReadinessPanel, PwaUpdateNotice, PwaUpdateSettingsPanel, usePwaUpdateStatus } from './PwaFoundation.jsx';
 import './styles.css';
 import './layout.css';
 import './imperium.css';
@@ -153,6 +153,7 @@ function App({ onSignOut, userId }) {
   const player = useAtmosphere(model.audio, section, ready, updateAudio);
   const reduced = systemReduced || !!model.appearance?.reducedEffects;
   const personal = normalizePersonalization(model.personalization);
+  const updateStatus = usePwaUpdateStatus();
   const updatePersonal = fn => setModel(m => ({...m, personalization:fn(normalizePersonalization(m.personalization))}));
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -397,6 +398,13 @@ function App({ onSignOut, userId }) {
     if (saveStatus === 'conflict') { setBackupOpen(true); return; }
     enqueueWorkspaceSave(modelRef.current, true).catch(() => {});
   }
+  async function saveWorkspaceChanges() {
+    if (!ready) throw new Error('The authenticated workspace is still loading. Try again when it is ready.');
+    await writes.current.catch(() => {});
+    const snapshot = modelRef.current;
+    if (!snapshot || getStorageUser() !== ownerIdRef.current) throw new Error('The signed-in account changed. No settings were written.');
+    return enqueueWorkspaceSave(snapshot, true);
+  }
   function finishEntry(activate, music = false, selection = {}) {
     if (activate) {
       const profile = selection.profile === 'feminine' ? 'feminine' : selection.profile === 'masculine' ? 'masculine' : model.audio.voice.profile;
@@ -453,7 +461,7 @@ function App({ onSignOut, userId }) {
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}>
     <AutomaticAudioSync config={model.audio} persistAudio={persistAudio} ready={ready}/>
     <SharedMusicCatalogSync ready={ready} userId={ownerIdRef.current} audio={model.audio} persistAudio={persistAudio}/>
-    <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
+    <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
     <CommandRail items={navGroups} page={page} go={go} open={open} name={model.name} theme={personal.theme}/>
     <main className="main">
       <header className="persistent-header">
@@ -463,7 +471,7 @@ function App({ onSignOut, userId }) {
         <button className="command-trigger" aria-label="Open command bar" onClick={() => setCommandOpen(true)}><Search size={16}/><span>Command bar</span><kbd>⌘ K</kbd></button>
         <div className="today"><span className="live-dot"/> {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}</div>
         <button className="small-icon" aria-label="Personalization" onClick={() => go('Personalization')}><SlidersHorizontal size={18}/></button>
-        <button className="small-icon" aria-label="Workspace settings" onClick={() => open('settings')}><Settings size={18}/></button>
+        <button className={'small-icon settings-update-trigger ' + (updateStatus.available ? 'has-update' : '')} aria-label={updateStatus.available ? 'Workspace settings, application update available' : 'Workspace settings'} onClick={() => open('settings')}><Settings size={18}/>{updateStatus.available && <i aria-hidden="true"/>}</button>
       </div>
       {ready && saveStatus !== 'loading' && <div className={'workspace-save-status ' + saveStatus} aria-live="polite">
         <span className="workspace-save-dot" aria-hidden="true"/>
@@ -477,7 +485,7 @@ function App({ onSignOut, userId }) {
       {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
       {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <RecoveryBoundary key={page} label={page === 'Atmosphere' ? 'Atmosphere and playlists' : page} onNavigate={() => { setMore(false); go('Overview'); }}><div className="page-content page-enter">
         {page === 'Home' && <PersonalHome prefs={personal} model={model} go={go}/>}
-        {page === 'Personalization' && <PersonalizationView prefs={personal} update={updatePersonal} reduced={reduced}/>}
+        {page === 'Personalization' && <PersonalizationView prefs={personal} update={updatePersonal} reduced={reduced} onSaveChanges={saveWorkspaceChanges}/>}
         {page === 'Overview' && <CommandDashboard {...content} personal={personal}/>}
         {page === 'Goal pillars' && <GoalsView {...content} selected={selected} setSelected={setSelected}/>}
         {page === 'Habits' && <HabitsView {...content}/>}
@@ -495,7 +503,7 @@ function App({ onSignOut, userId }) {
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}
         {page === 'Nocturne' && <Nocturne config={model.audio} update={updateAudio} player={player} theme={personal.theme}
           identity={personal.theme === 'phoenix' ? 'The Phoenix' : 'The Chosen One'} standalone onOpenPlaylists={() => go('Atmosphere','playlists')}/>}
-        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'playlists' ? 'Playlists' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal}
+        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'playlists' ? 'Playlists' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal} onSaveChanges={saveWorkspaceChanges}
           onOpenNocturne={() => go('Nocturne')}/>}
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
           <button key={label} onClick={() => go(label)}><Icon size={18}/>{label}<ChevronRight size={15}/></button>)}
@@ -521,7 +529,7 @@ function App({ onSignOut, userId }) {
       onEnter={(music, selection) => finishEntry(true, music, selection)} onSkip={() => finishEntry(false)}/>}
     <NightDisplay config={model.audio} player={player} theme={personal.theme} name={model.name}
       onExitDisplay={() => updateAudio(current => ({ ...current, nocturne: { ...current.nocturne, display: 'none' } }))}/>
-    {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} className={type === 'trade' ? 'trade-editor' : ''} onClose={() => setEditor(null)} onSave={save}
+    {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} saveLabel={type === 'settings' ? 'Save changes' : 'Save'} className={type === 'trade' ? 'trade-editor' : ''} onClose={() => setEditor(null)} onSave={save}
       onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration','goal','financial'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
       {pictureProps => <>
       {type === 'goal' && <>
@@ -567,6 +575,7 @@ function App({ onSignOut, userId }) {
           <button type="button" className="outline-button" disabled={!ready || researchStatus !== 'ready'} onClick={() => {
             setEditor(null); setBackupOpen(true);
           }}>Workspace backup and restore</button>
+          <PwaUpdateSettingsPanel pendingOperations={['saving','error','conflict'].includes(saveStatus)}/>
           <PwaReadinessPanel/>
         </>}
         {type === 'habit' && <Field label="Habit name" name="label" required maxLength={80}/>}
