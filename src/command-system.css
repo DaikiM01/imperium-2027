@@ -187,6 +187,19 @@ body { background: #050505; }
 .telemetry-cell small { color: #a79a85; font-size: 11px; }
 .telemetry-cell strong { font: 500 clamp(15px, 1.55vw, 23px)/1.2 Georgia, serif; color: #e9dcc1; overflow-wrap: anywhere; }
 .telemetry-cell > svg { color: #89714e; flex: none; }
+.objective-toolbar { align-items: center; }
+.objective-filter-row { flex-wrap: wrap; }
+.pillar-description { max-width: 760px; color: #a59a86; }
+.pillar-edit-actions, .objective-card-actions { display: flex; align-items: center; gap: 3px; flex: none; }
+.pillar-edit-actions .small-icon, .objective-card-actions .small-icon, .telemetry-card-actions .small-icon { min-width: 40px; min-height: 40px; }
+.telemetry-card { position: relative; min-width: 0; background: linear-gradient(135deg, #15120e, #0c0b0a); }
+.telemetry-card .telemetry-cell { width: 100%; height: 100%; padding-right: 55px; }
+.telemetry-card-actions { position: absolute; top: 7px; right: 7px; display: grid; gap: 2px; }
+.telemetry-cell em { color: #817665; font-size: 9px; line-height: 1.35; font-style: normal; overflow-wrap: anywhere; }
+.telemetry-cell.telemetry-auto { cursor: default; }
+.telemetry-card .telemetry-cell-main { cursor: pointer; }
+.telemetry-empty { grid-column: 1 / -1; margin: 0; padding: 18px; color: #a59a86; font-size: 12px; }
+.objective-card-actions .small-icon:disabled, .pillar-edit-actions .small-icon:disabled { opacity: .35; cursor: not-allowed; }
 .pillar-command-grid { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 8px; }
 .pillar-command {
   display: grid; gap: 6px; text-align: left; min-width: 0; padding: 14px 12px;
@@ -312,6 +325,10 @@ body { background: #050505; }
   .priorities-panel { grid-column: 1; }
   .priorities-panel .priority-list { grid-template-columns: 1fr; }
   .pillar-command-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .objective-toolbar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .objective-toolbar > * { min-width: 0; justify-content: center; }
+  .pillar-edit-actions { gap: 0; }
+  .pillar-edit-actions .small-icon, .objective-card-actions .small-icon { min-width: 38px; min-height: 38px; }
   .telemetry-cell { padding: 11px 7px; }
   .telemetry-icon { width: 27px; height: 27px; }
   .telemetry-icon svg { width: 15px; }

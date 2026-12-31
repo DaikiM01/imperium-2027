@@ -3,18 +3,22 @@ import {
   ArrowUpRight, Plus, Pencil, Check, Flame, Coins, Landmark, Heart, Activity,
   Brain, BookOpen, Wallet, ChartNoAxesCombined, CalendarDays, Trophy, Image,
   ScrollText, Compass, Quote, Library, FlaskConical, Users, AudioLines,
-  ChevronUp, ChevronDown, Trash2, Dumbbell, Moon,
+  ChevronUp, ChevronDown, Trash2, Dumbbell, Moon, Target, Star, Shield,
 } from 'lucide-react';
-import { pillars, quotes, dayKey, streak, goalProgress, formatMoney, periodKey } from './data';
+import { quotes, dayKey, streak, goalProgress, formatMoney, periodKey } from './data';
 import { ImperialArt, Laurel, MedicalMark, Ouroboros } from './ImperialArt';
 import { RealizedChart } from './RealizedChart';
 import HabitManager from './HabitManager';
 import { buildPersonalCodeEntry, createDefaultPersonalCode, deletePersonalCode, movePersonalCode, normalizePersonalCode, upsertPersonalCode } from './philosophyModel.js';
 import { createDefaultFeaturedReward, normalizeFeaturedReward } from './visionBoardModel.js';
+import { formatObjectiveValue, resolveFinancialTracker } from './objectiveModel.js';
 
 export const pillarIcons = {
   finance: Coins, wealth: Landmark, family: Heart, medical: MedicalMark, physical: Activity, mental: Brain,
+  coins: Coins, vault: Landmark, heart: Heart, activity: Activity, mind: Brain,
+  target: Target, book: BookOpen, star: Star, shield: Shield,
 };
+export const pillarIconFor = pillar => pillarIcons[pillar?.icon] || pillarIcons[pillar?.id] || Laurel;
 export const navGroups = [
   ['Overview', Compass], ['Goal pillars', Laurel], ['Habits', Activity],
   ['The Forge', Dumbbell], ['Trading zone', ChartNoAxesCombined], ['Personal journal', BookOpen], ['Nocturne', Moon],
@@ -35,8 +39,7 @@ export function Empty({ children }) {
 }
 function GoalValue({ goal }) {
   if (goal.current === null) return <span className="unrecorded">No progress entered</span>;
-  const value = goal.unit === 'USD' ? formatMoney(goal.current) : goal.current + ' ' + goal.unit;
-  return <span>{value}</span>;
+  return <span>{formatObjectiveValue(goal.current, goal.unit)}</span>;
 }
 export function Dashboard({ model, go, open }) {
   const today = dayKey();
@@ -45,9 +48,7 @@ export function Dashboard({ model, go, open }) {
   const quote = quotes[quoteIndex];
   const recorded = Object.values(model.goals).filter(g => g.current !== null).length;
   const realized = model.trades.filter(t => t.pnl !== null && t.pnl !== '').reduce((sum, t) => sum + Number(t.pnl), 0);
-  const savings = model.goals.savings;
-  const debt = model.goals.debt;
-  const tuition = model.goals.tuition;
+  const financialTrackers = (model.financialTrackers || []).slice(0, 3);
   return <>
     <section className="imperial-hero">
       <div className="hero-content"><div className="eyebrow crimson-label"><span className="red-rule"/> THE IMPERIUM · 2027</div>
@@ -58,19 +59,18 @@ export function Dashboard({ model, go, open }) {
       <div className="hero-illustration"><ImperialArt/></div>
     </section>
     <div className="dashboard-stats">
-      <button onClick={() => open('goal', 'savings')}><Wallet size={19}/><span><small>PERSONAL SAVINGS</small><strong>{savings.current === null ? 'Not entered' : formatMoney(savings.current)}</strong></span></button>
-      <button onClick={() => open('goal', 'debt')}><Landmark size={19}/><span><small>DEBT REPAID</small><strong>{debt.current === null ? 'Not entered' : formatMoney(debt.current)}</strong></span></button>
-      <button onClick={() => open('goal', 'tuition')}><MedicalMark size={22}/><span><small>MEDICAL FUND</small><strong>{tuition.current === null ? 'Not entered' : formatMoney(tuition.current)}</strong></span></button>
+      {financialTrackers.map(tracker => { const value = resolveFinancialTracker(model, tracker); return <button key={tracker.id} onClick={() => open('financial', tracker.id)}><Wallet size={19}/><span><small>{tracker.title.toUpperCase()}</small><strong>{formatObjectiveValue(value.current, value.unit)}</strong></span></button>; })}
       <button onClick={() => go('Trading zone', 'journal')}><ChartNoAxesCombined size={19}/><span><small>REALIZED TRADING P/L</small><strong>{model.trades.some(t => t.pnl !== null && t.pnl !== '') ? formatMoney(realized) : 'Not entered'}</strong></span></button>
     </div>
     <section className="content-section">
-      <SectionHeading eyebrow="THE SIX PILLARS" title="Your foundation" action={<Action onClick={() => go('Goal pillars')}>View goals <ArrowUpRight size={14}/></Action>}/>
-      <div className="pillar-grid">{pillars.map((pillar, i) => {
-        const Icon = pillarIcons[pillar.id];
-        const count = pillar.goals.filter(([id]) => model.goals[id].current !== null).length;
+      <SectionHeading eyebrow="PERSONAL PILLARS" title="Your foundation" action={<Action onClick={() => go('Goal pillars')}>View goals <ArrowUpRight size={14}/></Action>}/>
+      <div className="pillar-grid">{(model.pillars || []).map((pillar, i) => {
+        const Icon = pillarIconFor(pillar);
+        const ids = pillar.goalIds || [];
+        const count = ids.filter(id => model.goals[id]?.current !== null && model.goals[id]?.current !== undefined).length;
         return <button className="pillar-card" key={pillar.id} onClick={() => go('Goal pillars', pillar.id)}>
           <div className="pillar-top"><span className="pillar-icon"><Icon size={28}/></span><span className="roman">{['I','II','III','IV','V','VI'][i]}</span></div>
-          <h3>{pillar.name}</h3><p>{pillar.motto}</p><div className="pillar-meta">{count} of {pillar.goals.length} tracked <ArrowUpRight size={13}/></div>
+          <h3>{pillar.name}</h3><p>{pillar.description || pillar.motto}</p><div className="pillar-meta">{count} of {ids.length} tracked <ArrowUpRight size={13}/></div>
         </button>;
       })}</div>
     </section>
@@ -88,23 +88,51 @@ export function Dashboard({ model, go, open }) {
   </>;
 }
 export function GoalsView({ model, open, selected, setSelected }) {
+  const pillars = Array.isArray(model.pillars) ? model.pillars : [];
+  const goals = model.goals || {};
   const visible = selected ? pillars.filter(p => p.id === selected) : pillars;
-  return <><PageTitle kicker="THE SIX PILLARS" title="Goal trackers">Set targets, record progress and choose deadlines. Empty fields stay unrecorded.</PageTitle>
-    <div className="filter-row"><button className={!selected ? 'active-filter' : ''} onClick={() => setSelected('')}>All pillars</button>
-      {pillars.map(p => <button key={p.id} className={selected === p.id ? 'active-filter' : ''} onClick={() => setSelected(p.id)}>{p.short}</button>)}</div>
+  const assigned = new Set(pillars.flatMap(p => p.goalIds || []));
+  const unassignedOrder = [...(model.unassignedGoalIds || []), ...Object.keys(goals)];
+  const unassignedIds = [...new Set(unassignedOrder)].filter(id => goals[id] && !assigned.has(id));
+  const goalCard = (id, pillar, index, total) => {
+    const goal = goals[id];
+    if (!goal) return null;
+    const progress = goalProgress(goal);
+    return <article className="tracker-card" key={id}>
+      <div className="tracker-top"><h3>{goal.title}</h3><div className="objective-card-actions">
+        <button type="button" className="small-icon" aria-label={`Move ${goal.title} up`} disabled={index === 0} onClick={() => open('move-goal', { id, pillarId: pillar?.id || '', direction: -1 })}><ChevronUp size={15}/></button>
+        <button type="button" className="small-icon" aria-label={`Move ${goal.title} down`} disabled={index >= total - 1} onClick={() => open('move-goal', { id, pillarId: pillar?.id || '', direction: 1 })}><ChevronDown size={15}/></button>
+        <button type="button" className="small-icon" aria-label={'Edit ' + goal.title} onClick={() => open('goal', id)}><Pencil size={15}/></button>
+      </div></div>
+      {goal.description && <p>{goal.description}</p>}<div className="tracker-value"><GoalValue goal={goal}/><span>{progress === null ? '—' : progress + '%'}</span></div>
+      <div className="progress-track"><i style={{ width: (progress || 0) + '%' }}/></div>
+      <div className="tracker-foot">Target: {goal.target === null ? 'Not set' : formatObjectiveValue(goal.target, goal.unit)} · {goal.deadline || 'No deadline'}</div>
+      <Action onClick={() => open('goal', id)}>Edit tracker</Action>
+    </article>;
+  };
+  return <><PageTitle kicker="PERSONAL OBJECTIVES" title="Goal trackers">Set targets, record progress and choose deadlines. Empty fields stay unrecorded.</PageTitle>
+    <div className="toolbar objective-toolbar"><Action primary onClick={() => open('goal', null, selected || '')}><Plus size={16}/> Add goal</Action><Action onClick={() => open('pillar')}><Plus size={16}/> Add pillar</Action></div>
+    <div className="filter-row objective-filter-row"><button className={!selected ? 'active-filter' : ''} onClick={() => setSelected('')}>All pillars</button>
+      {pillars.map(p => <button key={p.id} className={selected === p.id ? 'active-filter' : ''} onClick={() => setSelected(p.id)}>{p.short || p.name}</button>)}</div>
     {visible.map(p => {
-      const Icon = pillarIcons[p.id];
-      return <section className="content-section" key={p.id}><SectionHeading eyebrow={p.motto} title={<><Icon size={23}/> {p.name}</>}/>
-        <div className="tracker-grid">{p.goals.map(([id, , , , detail]) => {
-          const g = model.goals[id], progress = goalProgress(g);
-          return <article className="tracker-card" key={id}><div className="tracker-top"><h3>{g.title}</h3><button className="small-icon" aria-label={'Edit ' + g.title} onClick={() => open('goal', id)}><Pencil size={15}/></button></div>
-            <p>{detail}</p><div className="tracker-value"><GoalValue goal={g}/><span>{progress === null ? '—' : progress + '%'}</span></div>
-            <div className="progress-track"><i style={{ width: (progress || 0) + '%' }}/></div>
-            <div className="tracker-foot">Target: {g.target === null ? 'Not set' : g.unit === 'USD' ? formatMoney(g.target) : g.target + ' ' + g.unit} · {g.deadline || 'No deadline'}</div>
-            <Action onClick={() => open('goal', id)}>Edit tracker</Action>
-          </article>;
-        })}</div></section>;
+      const Icon = pillarIconFor(p);
+      const ids = p.goalIds || [];
+      const actions = <div className="pillar-edit-actions">
+        <button type="button" className="small-icon" aria-label={`Move ${p.name} up`} disabled={pillars.indexOf(p) === 0} onClick={() => open('move-pillar', { id: p.id, direction: -1 })}><ChevronUp size={15}/></button>
+        <button type="button" className="small-icon" aria-label={`Move ${p.name} down`} disabled={pillars.indexOf(p) >= pillars.length - 1} onClick={() => open('move-pillar', { id: p.id, direction: 1 })}><ChevronDown size={15}/></button>
+        <button type="button" className="small-icon" aria-label={`Edit ${p.name}`} onClick={() => open('pillar', p.id)}><Pencil size={15}/></button>
+        <button type="button" className="small-icon danger" aria-label={`Remove ${p.name}`} onClick={() => open('pillar-remove', p.id)}><Trash2 size={15}/></button>
+      </div>;
+      return <section className="content-section" key={p.id}><SectionHeading eyebrow={p.motto || 'PERSONAL PILLAR'} title={<><Icon size={23}/> {p.name}</>} action={actions}/>
+        {p.description && <p className="pillar-description">{p.description}</p>}
+        <div className="tracker-grid">{ids.map((id, index) => goalCard(id, p, index, ids.length))}</div>
+        {!ids.length && <Empty>No goals in this pillar yet. Add a goal or edit an existing tracker to assign it here.</Empty>}
+      </section>;
     })}
+    {!selected && unassignedIds.length > 0 && <section className="content-section"><SectionHeading eyebrow="NO PILLAR ASSIGNED" title="Unassigned goals"/>
+      <div className="tracker-grid">{unassignedIds.map((id, index) => goalCard(id, null, index, unassignedIds.length))}</div></section>}
+    {!pillars.length && <Empty>No personal pillars yet. Create a pillar, or add goals and leave them unassigned.</Empty>}
+    {!Object.keys(goals).length && <Empty>No goal trackers yet. Add a goal to begin your personal objectives.</Empty>}
   </>;
 }
 export function HabitRow({ habit, checked, onToggle, count }) {

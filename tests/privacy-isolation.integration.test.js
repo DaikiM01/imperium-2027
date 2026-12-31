@@ -58,7 +58,13 @@ test('direct Supabase requests enforce account isolation for workspace and resea
     const afterFreshWrite=await accountB.from('imperium_workspaces').select('workspace,updated_at').eq('user_id',userB).maybeSingle();
     assert.ifError(afterFreshWrite.error);
     const freshRevision=new Date(Math.max(Date.now(),Date.parse(afterFreshWrite.data.updated_at)+1)).toISOString();
-    const freshWorkspace={...afterFreshWrite.data.workspace,personalCode:[...(afterFreshWrite.data.workspace?.personalCode||[]),{id:`save-probe-${token}`,quote:'disposable persistence probe'}]};
+    const objectiveProbe = {
+      pillars: [{ id: `objective-pillar-${token}`, name: 'Disposable pillar', short: 'Probe', icon: 'target', motto: '', description: '', goalIds: [`objective-goal-${token}`] }],
+      goals: { [`objective-goal-${token}`]: { title: 'Disposable goal', current: 2, target: 5, unit: 'sessions', deadline: '', pillarId: `objective-pillar-${token}` } },
+      financialTrackers: [{ id: `objective-financial-${token}`, title: 'Disposable reserve', unit: 'CAD', current: 12, target: 50, source: 'manual' }],
+      unassignedGoalIds: [],
+    };
+    const freshWorkspace={...afterFreshWrite.data.workspace,...objectiveProbe,personalCode:[...(afterFreshWrite.data.workspace?.personalCode||[]),{id:`save-probe-${token}`,quote:'disposable persistence probe'}]};
     const freshSave=await accountB.from('imperium_workspaces').update({workspace:freshWorkspace,updated_at:freshRevision}).eq('user_id',userB).eq('updated_at',afterFreshWrite.data.updated_at).select('updated_at').maybeSingle();
     assert.ifError(freshSave.error);
     assert.ok(freshSave.data?.updated_at,'The current workspace revision must save through compare-and-swap.');
@@ -68,6 +74,10 @@ test('direct Supabase requests enforce account isolation for workspace and resea
     const afterStale=await accountB.from('imperium_workspaces').select('workspace').eq('user_id',userB).maybeSingle();
     assert.ifError(afterStale.error);
     assert.equal(afterStale.data?.workspace?.personalCode?.some(item=>item.id===`save-probe-${token}`),true,'The winning current update must remain after the stale update is rejected.');
+    assert.deepEqual(afterStale.data?.workspace?.pillars, objectiveProbe.pillars,'Personal pillar structure must persist in the authenticated workspace.');
+    assert.deepEqual(afterStale.data?.workspace?.goals, objectiveProbe.goals,'Goal values must persist in the authenticated workspace.');
+    assert.deepEqual(afterStale.data?.workspace?.financialTrackers, objectiveProbe.financialTrackers,'Financial tracker definitions must persist in the authenticated workspace.');
+    assert.deepEqual(afterStale.data?.workspace?.unassignedGoalIds, objectiveProbe.unassignedGoalIds,'Unassigned goal order must persist in the authenticated workspace.');
     const readForgeOwn=await accountB.from('imperium_workspaces').select('workspace').eq('user_id',userB).maybeSingle();
     assert.ifError(readForgeOwn.error);
     assert.equal(readForgeOwn.data?.workspace?.forge?.probe,forgeProbe,'Account B must read its own Forge data.');

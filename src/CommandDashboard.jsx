@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, GraduationCap, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen, Dumbbell } from 'lucide-react';
-import { pillars, quotes, dayKey, streak, goalProgress, formatMoney } from './data';
-import { pillarIcons } from './Views';
+import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen, Dumbbell, Pencil, Trash2 } from 'lucide-react';
+import { quotes, dayKey, streak, goalProgress, formatMoney } from './data';
 import { PhoenixMark } from './PersonalExperience';
 import { themes } from './personalization';
 import { dailyHabitSummary, habitQualifies, habitValue, setHabitCompletion, toggleHabitCompletion } from './habitModel';
 import { deviceTimeZone, formatLocalTime } from './personalization';
 import { displayGreeting } from './timeGreeting.js';
+import { formatObjectiveValue, resolveFinancialTracker } from './objectiveModel.js';
+import { formatLedgerAmount, getPayoutLedgerAnalytics, normalizePayoutLedger } from './payoutLedgerModel.js';
+import { pillarIconFor } from './Views';
 
 const point = (radius, angle) => {
   const a = (angle - 90) * Math.PI / 180;
@@ -97,11 +99,15 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
   const trades = (model.trades || []).filter(t => t.pnl !== null && t.pnl !== '' && t.pnl !== undefined && Number.isFinite(Number(t.pnl)));
   const pnl = trades.reduce((n,t) => n + Number(t.pnl), 0);
   const quote = quotes[Math.floor(new Date(today + 'T12:00:00').getTime() / 86400000) % quotes.length];
-  const metrics = [
-    {label:'Personal savings', goal:'savings', Icon:CircleDollarSign},
-    {label:'Debt repaid', goal:'debt', Icon:Landmark},
-    {label:'Medical fund', goal:'tuition', Icon:GraduationCap},
-    {label:'Realized trading P/L', Icon:ChartNoAxesCombined},
+  const trackers = Array.isArray(model.financialTrackers) ? model.financialTrackers : [];
+  const ledger = getPayoutLedgerAnalytics(normalizePayoutLedger(model.tradingPlanner || {}, model.tradingPerformance?.propEvents || []));
+  const automaticMetrics = [
+    { label: 'Realized trading P/L', value: trades.length ? formatMoney(pnl) : 'No closed trades', context: `${trades.length} journal records with realized P/L`, Icon: ChartNoAxesCombined, onClick: () => go('Trading zone', 'journal') },
+    ...ledger.currencies.flatMap(item => [
+      { label: `Payouts received · ${item.currency}`, value: formatLedgerAmount(item.totalReceived, item.currency), context: `${item.payoutCount} received payouts`, Icon: CircleDollarSign },
+      { label: `Recorded expenses · ${item.currency}`, value: formatLedgerAmount(item.totalExpenses, item.currency), context: 'Prop firm ledger expenses', Icon: Landmark },
+      { label: `Net payout income · ${item.currency}`, value: formatLedgerAmount(item.net, item.currency), context: 'Received payouts minus recorded expenses', Icon: ChartNoAxesCombined },
+    ]),
   ];
   return <>
     <div className="mobile-command-intro">
@@ -118,8 +124,8 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
       <section className="command-panel objectives-panel">
         <div className="panel-label"><span>01 / OBJECTIVES</span><Crosshair size={17}/></div>
         <h2>Key objectives</h2>
-        <div className="objective-list">{['first-month','debt','tuition'].filter(id => model.goals[id]).map(id =>
-          <Objective key={id} id={id} goal={model.goals[id]} onClick={id => open('goal', id)}/>)}</div>
+        <div className="objective-list">{Object.entries(model.goals || {}).slice(0, 3).map(([id, goal]) =>
+          <Objective key={id} id={id} goal={goal} onClick={id => open('goal', id)}/>)}</div>
         <button className="panel-link" onClick={() => go('Goal pillars')}>All goal trackers <ArrowUpRight size={14}/></button>
       </section>
       <section className="command-panel radar-panel">
@@ -144,23 +150,32 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
     </section>
     <button type="button" className="mobile-forge-link" onClick={() => go('The Forge')}><Dumbbell size={16}/><span>THE FORGE <small>Physical ascension</small></span><ArrowUpRight size={15}/></button>
     <section className="telemetry-section">
-      <div className="command-section-title"><div className="system-kicker"><span/> FINANCIAL TELEMETRY</div><span>Recorded values · USD</span></div>
-      <div className="telemetry-grid">{metrics.map(({label, goal, Icon}) => <button className="telemetry-cell" key={label}
-        onClick={() => goal ? open('goal', goal) : go('Trading zone', 'journal')}>
-        <span className="telemetry-icon"><Icon size={19}/></span><span><small>{label}</small>
-          <strong>{goal ? model.goals[goal]?.current == null ? 'Not entered' : formatMoney(model.goals[goal].current) : trades.length ? formatMoney(pnl) : 'Not entered'}</strong></span>
-        <ArrowUpRight size={14}/></button>)}</div>
+      <div className="command-section-title"><div className="system-kicker"><span/> FINANCIAL TELEMETRY</div><button type="button" className="panel-link" onClick={() => open('financial')}><CircleDollarSign size={14}/> Add tracker</button></div>
+      <div className="telemetry-grid">
+        {trackers.map(tracker => { const value = resolveFinancialTracker(model, tracker); return <article className="telemetry-card" key={tracker.id}>
+          <button type="button" className="telemetry-cell telemetry-cell-main" onClick={() => open('financial', tracker.id)}>
+            <span className="telemetry-icon"><CircleDollarSign size={19}/></span><span><small>{tracker.title} · manual</small>
+              <strong>{formatObjectiveValue(value.current, value.unit)}</strong><em>{value.target == null ? 'No target set' : `Target ${formatObjectiveValue(value.target, value.unit)}`}{value.deadline ? <> · {value.deadline}</> : null}</em></span><ArrowUpRight size={14}/>
+          </button>
+          <div className="telemetry-card-actions"><button type="button" className="small-icon" aria-label={`Edit ${tracker.title}`} onClick={() => open('financial', tracker.id)}><Pencil size={14}/></button>
+            <button type="button" className="small-icon danger" aria-label={`Manage or remove ${tracker.title}`} onClick={() => open('financial', tracker.id)}><Trash2 size={14}/></button></div>
+        </article>; })}
+        {automaticMetrics.map(metric => { const Element = metric.onClick ? 'button' : 'article'; return <Element {...(metric.onClick ? { type: 'button', onClick: metric.onClick } : {})} className="telemetry-cell telemetry-auto" key={metric.label}>
+          <span className="telemetry-icon"><metric.Icon size={19}/></span><span><small>{metric.label} · automatic</small><strong>{metric.value}</strong><em>{metric.context}</em></span>{metric.onClick && <ArrowUpRight size={14}/>}
+        </Element>; })}
+        {!trackers.length && !automaticMetrics.length && <p className="telemetry-empty">No financial trackers or automatic ledger values yet.</p>}
+      </div>
     </section>
     <section className="command-pillars">
-      <div className="command-section-title"><div className="system-kicker"><span/> THE SIX PILLARS</div>
+      <div className="command-section-title"><div className="system-kicker"><span/> PERSONAL PILLARS</div>
         <button className="panel-link" onClick={() => go('Goal pillars')}>View all <ArrowUpRight size={14}/></button></div>
-      <div className="pillar-command-grid">{pillars.map((p,i) => {
-        const Icon = pillarIcons[p.id];
+      <div className="pillar-command-grid">{(model.pillars || []).map((p,i) => {
+        const Icon = pillarIconFor(p);
         return <button className="pillar-command" key={p.id} onClick={() => go('Goal pillars', p.id)}>
           <span className="pillar-command-top"><Icon size={21}/><small>{['I','II','III','IV','V','VI'][i]}</small></span>
-          <strong>{p.name}</strong><span>{p.motto}</span>
+          <strong>{p.name}</strong><span>{p.description || p.motto}</span>
         </button>;
-      })}</div>
+      })}{!model.pillars?.length && <p className="telemetry-empty">No personal pillars yet. Add one in Goal trackers.</p>}</div>
     </section>
     <section className="command-philosophy"><Layers3 size={19}/><div><small>PHILOSOPHY OF THE DAY</small><blockquote>{quote[0]}</blockquote><p>{quote[1]}</p></div>
       <button className="panel-link" onClick={() => go('Philosophy')}>Explore <ArrowUpRight size={14}/></button></section>
