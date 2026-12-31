@@ -13,6 +13,7 @@ import {
   AchievementsView, PhilosophyView,
 } from './Views';
 import { Editor, Field, TextField, PictureField, nullableNumber, newId } from './Editor';
+import { TradeEditorFields } from './TradeEditorFields.jsx';
 import { books, readingState, normalizeReading } from './library';
 import { DashboardQuote, ArchetypesView, LibraryView, TeslaView } from './Extras';
 import { readResearch } from './researchStore';
@@ -28,6 +29,7 @@ import { NavigationGroups, CommandRail, CommandBar, useCommandShortcut } from '.
 import { CommandDashboard } from './CommandDashboard';
 import { TradingConsole } from './TradingConsole';
 import { PerformanceExplorer } from './PerformanceExplorer';
+import { hasExternalWorkspaceRevision } from './workspaceConflict.js';
 import { TradingPlanner } from './TradingPlanner';
 import { TradingJournal } from './TradingJournal';
 import { buildTradeRecord } from './tradingAnalytics';
@@ -67,7 +69,7 @@ function initialWorkspace() {
     ],
   };
 }
-function TradingZone({ model, open, go, initialTab, research, setResearch, researchStatus, onSection, updateTrading, onImportTrades, academyChapterJump, onOpenAcademyChapter }) {
+function TradingZone({ model, open, go, initialTab, research, setResearch, researchStatus, onSection, updateTrading, updateWorkspace, onImportTrades, academyChapterJump, onOpenAcademyChapter }) {
   const [tab, setTab] = useState(initialTab === 'lab' || initialTab === 'academy' ? 'lab' : 'journal');
   const academy = research.find(record => record.kind === 'academy')?.data || {};
   return <>
@@ -78,9 +80,9 @@ function TradingZone({ model, open, go, initialTab, research, setResearch, resea
       <button className={tab === 'performance' ? 'active-filter' : ''} onClick={() => { setTab('performance'); onSection('Trading zone'); }}>Performance explorer</button>
       <button className={tab === 'planner' ? 'active-filter' : ''} onClick={() => { setTab('planner'); onSection('Trading zone'); }}>Planner & accounts</button>
     </div>
-    {tab === 'performance' ? <PerformanceExplorer trades={model.trades} settings={model.tradingPerformance} update={fn => updateTrading('tradingPerformance',fn)} updatePlanner={fn => updateTrading('tradingPlanner',fn)} go={go} open={open} planner={model.tradingPlanner} research={research} academyStrategies={academy.strategies || []} onImportTrades={onImportTrades}/> :
+    {tab === 'performance' ? <PerformanceExplorer trades={model.trades} settings={model.tradingPerformance} update={fn => updateTrading('tradingPerformance',fn)} updateTrades={fn => updateWorkspace(current => ({ ...current, trades: fn(current.trades || []) }))} updatePlanner={fn => updateTrading('tradingPlanner',fn)} go={go} open={open} planner={model.tradingPlanner} research={research} academyStrategies={academy.strategies || []} onImportTrades={onImportTrades}/> :
       tab === 'planner' ? <TradingPlanner value={model.tradingPlanner} update={fn => updateTrading('tradingPlanner',fn)} legacyEvents={model.tradingPerformance?.propEvents} updateLegacyEvents={fn => updateTrading('tradingPerformance', current => ({ ...current, propEvents: fn(current.propEvents || []) }))}/> :
-      tab === 'journal' ? <TradingJournal model={model} open={open} onImportTrades={onImportTrades} research={research} academy={academy} onOpenAcademyChapter={onOpenAcademyChapter}/> :
+      tab === 'journal' ? <TradingJournal model={model} open={open} onImportTrades={onImportTrades} onDeleteTrade={id => updateWorkspace(current => ({ ...current, trades: (current.trades || []).filter(trade => trade.id !== id) }))} research={research} academy={academy} onOpenAcademyChapter={onOpenAcademyChapter}/> :
       researchStatus === 'ready' ? <AcademyErrorBoundary label="The research workspace" fallback={() => <section className="academy-render-error panel" role="alert"><span className="eyebrow">RESEARCH WORKSPACE</span><strong>The research workspace could not be opened.</strong><p>Your saved Academy content and research have not been changed.</p><button type="button" className="outline-button" onClick={() => { setTab('journal'); onSection('Trading journal'); }}>Return to the trading journal</button></section>}><Suspense fallback={<p className="empty-state">Opening research ledger…</p>}>
         <ResearchLab records={research} setRecords={setResearch} trades={model.trades} go={go} open={open} initialTab={initialTab === 'academy' ? 'Academy' : 'Foundation'} initialChapterId={academyChapterJump}/>
       </Suspense></AcademyErrorBoundary> :
@@ -244,8 +246,14 @@ function App({ onSignOut, userId }) {
     const checkForRemoteChange = async () => {
       if (!active || document.visibilityState === 'hidden' || !ownerIdRef.current) return;
       try {
-        const latest = await readWorkspaceSnapshot(ownerIdRef.current);
-        if (active && latest.updatedAt && revisionRef.current && latest.updatedAt !== revisionRef.current) {
+        const changed = await hasExternalWorkspaceRevision({
+          ownerId: ownerIdRef.current,
+          active,
+          waitForWrites: () => writes.current.catch(() => {}),
+          readLatest: readWorkspaceSnapshot,
+          getRevision: () => revisionRef.current,
+        });
+        if (active && changed) {
           setSaveStatus('conflict');
           setSaveError('A newer workspace version was saved on another device. Your current page is unchanged and has not overwritten it. Export this page’s unsaved copy before refreshing.');
         }
@@ -475,7 +483,7 @@ function App({ onSignOut, userId }) {
         {page === 'The Forge' && <Forge {...content} personal={personal} player={player}/>}
         {page === 'Trading zone' && <TradingZone key={selected} {...content} initialTab={selected} academyChapterJump={academyChapterJump} onOpenAcademyChapter={chapterId => { setAcademyChapterJump(chapterId); go('Trading zone', 'academy'); }} research={research} setResearch={setResearch} researchStatus={researchStatus} onSection={setZoneSection}
           onImportTrades={trades => setModel(m => ({...m,trades:[...trades,...m.trades]}))}
-          updateTrading={(key, fn) => setModel(m => ({...m, [key]:fn(m[key] || {})}))}/>}
+          updateTrading={(key, fn) => updateWorkspace(current => ({ ...current, [key]: fn(current[key] || {}) }))} updateWorkspace={updateWorkspace}/>}
         {page === 'Personal journal' && <JournalView {...content}/>}
         {page === 'Reviews' && <ReviewsView {...content}/>}
         {page === 'Vision board' && <VisionBoardPage {...content} personal={personal}/>}
@@ -512,7 +520,7 @@ function App({ onSignOut, userId }) {
       onEnter={(music, selection) => finishEntry(true, music, selection)} onSkip={() => finishEntry(false)}/>}
     <NightDisplay config={model.audio} player={player} theme={personal.theme} name={model.name}
       onExitDisplay={() => updateAudio(current => ({ ...current, nocturne: { ...current.nocturne, display: 'none' } }))}/>
-    {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} onClose={() => setEditor(null)} onSave={save}
+    {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} className={type === 'trade' ? 'trade-editor' : ''} onClose={() => setEditor(null)} onSave={save}
       onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration','goal','financial'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
       {pictureProps => <>
       {type === 'goal' && <>
@@ -564,41 +572,7 @@ function App({ onSignOut, userId }) {
           <Field label="Date" name="date" type="date" value={item?.date?.match(/^\d{4}-\d{2}-\d{2}$/) ? item.date : dayKey()} required/>
           <TextField label="Reflection" name="text" value={item?.text} required/>
         </>}
-        {type === 'trade' && <>
-          <Field label="Entry date" name="entryDate" type="date" value={item?.entryDate || item?.date || dayKey()} required/>
-          <Field label="Trade / session" name="title" value={item?.title} required maxLength={100}/>
-          <Field label="Trading account label (optional)" name="account" value={item?.account} maxLength={80} list="trading-account-labels"/>
-          <label>Instrument<input name="instrument" defaultValue={item?.instrument || ''} placeholder="NQ, ES…" list="trading-instrument-labels"/></label>
-          <datalist id="trading-account-labels">{(model.tradingPlanner?.accounts || []).map(a => <option key={a} value={a}/>)}</datalist>
-          <datalist id="trading-instrument-labels">{['NQ','ES','YM','RTY'].map(a => <option key={a} value={a}/>)}</datalist>
-          <label>Direction<select name="direction" defaultValue={item?.direction || ''}><option value="">Not entered</option><option value="long">Long</option><option value="short">Short</option></select></label>
-          <Field label="Entry time" name="entryTime" type="time" value={item?.entryTime}/>
-          <Field label="Exit date" name="exitDate" type="date" value={item?.exitDate}/><Field label="Exit time" name="exitTime" type="time" value={item?.exitTime}/>
-          <Field label="Net realized P/L (USD; closed trade only)" name="netPnl" type="number" step="0.01" value={item?.netPnl ?? item?.pnl}/>
-          <details className="trade-advanced"><summary>Advanced trade details</summary>
-            <Field label="Entry price" name="entryPrice" type="number" step="any" value={item?.entryPrice}/><Field label="Exit price" name="exitPrice" type="number" step="any" value={item?.exitPrice}/>
-            <Field label="Quantity / contracts" name="quantity" type="number" min="0" step="any" value={item?.quantity}/><Field label="Planned stop" name="plannedStop" type="number" step="any" value={item?.plannedStop}/><Field label="Planned target" name="plannedTarget" type="number" step="any" value={item?.plannedTarget}/>
-            <Field label="Planned risk (USD)" name="plannedRisk" type="number" min="0" step="any" value={item?.plannedRisk}/><Field label="Gross P/L (USD)" name="grossPnl" type="number" step="any" value={item?.grossPnl}/><Field label="Trading fees (USD)" name="fees" type="number" min="0" step="any" value={item?.fees}/><Field label="Realized R-multiple (optional; auto-calculates from net P/L and planned risk when blank)" name="realizedR" type="number" step="any" value={item?.realizedR}/>
-            <label>Strategy<input name="strategy" defaultValue={item?.strategy || ''} list="trading-strategy-labels"/></label><datalist id="trading-strategy-labels">{[...(model.tradingPerformance?.strategyProfiles || []), ...(research.find(record=>record.kind==='academy')?.data?.strategies || [])].map(strategy=><option key={strategy.name||strategy} value={strategy.name||strategy}/>)}</datalist>
-            <label>Strategy / rule version captured<select name="strategyRuleVersion" defaultValue={item?.strategyRuleVersion || ''}><option value="">Not recorded</option>{(research.find(record=>record.kind==='academy')?.data?.strategies || []).filter(strategy=>!item?.strategy || strategy.name===item.strategy).map(strategy=><option key={strategy.id||strategy.name} value={`${strategy.id||strategy.name}@${strategy.version||1}`}>{strategy.name} · v{strategy.version||1}</option>)}</select></label>
-            <label>Linked Academy concept<select name="linkedAcademyChapterId" defaultValue={item?.linkedAcademyChapterId || ''}><option value="">No linked concept</option>{(research.find(record=>record.kind==='academy')?.data?.books || []).flatMap(book=>(book.chapters||[]).filter(chapter=>!chapter.archived).map(chapter=><option key={chapter.id} value={chapter.id}>{book.title} · {chapter.title}</option>))}</select></label>
-            <label>Linked Academy rule<select name="linkedAcademyRuleId" defaultValue={item?.linkedAcademyRuleId || ''}><option value="">No linked rule</option>{(research.find(record=>record.kind==='academy')?.data?.rules || []).map(rule=><option key={rule.id} value={rule.id}>{rule.name} · v{rule.version||1}</option>)}</select></label>
-            <label>Linked Academy research<select name="linkedAcademyResearchId" defaultValue={item?.linkedAcademyResearchId || ''}><option value="">No linked research</option>{(research.find(record=>record.kind==='academy')?.data?.researchEntries || []).map(entry=><option key={entry.id} value={entry.id}>{entry.title}</option>)}</select></label>
-            <label>Session<select name="session" defaultValue={item?.session || ''}><option value="">Not entered</option>{['Asia','London','NY AM','NY PM'].map(session=><option key={session}>{session}</option>)}</select></label>
-            <Field label="Setup" name="setup" value={item?.setup}/><label>Tags (comma-separated)<input name="tags" defaultValue={Array.isArray(item?.tags)?item.tags.join(', '):item?.tags||''} list="trading-custom-tags"/></label><datalist id="trading-custom-tags">{(model.tradingPerformance?.customTags||[]).map(tag=><option key={tag} value={tag}/>)}</datalist>
-            <Field label="369 sequence (optional)" name="pattern369" value={item?.pattern369}/><label>Linked 369 research observation<select name="linked369ObservationId" defaultValue={item?.linked369ObservationId || ''}><option value="">None</option>{research.filter(record=>record.kind==='369-case').map(record=><option key={record.id} value={record.id}>{record.data.title}</option>)}</select></label>
-            <label>Setup qualified by your checklist?<select name="qualifiedSetup" defaultValue={item?.qualifiedSetup?'on':'off'}><option value="off">Not marked fully qualified</option><option value="on">Fully qualified</option></select></label>
-            <label>Daily rule status<select name="ruleStatus" defaultValue={item?.ruleStatus || 'unknown'}><option value="unknown">Not evaluated</option><option value="respected">Respected</option><option value="broken">Broken</option></select></label>
-            {[['sweep','Liquidity sweep'],['stacking','Timeframe stacking'],['ssmt','SSMT'],['trueOpens','True Opens'],['bias','Directional bias'],['dol','Draw on Liquidity']].map(([key,label])=><label key={key}>{label}<select name={'checklist_'+key} defaultValue={item?.checklist?.[key] || 'unknown'}><option value="unknown">Not evaluated</option><option value="followed">Followed</option><option value="skipped">Skipped</option></select></label>)}
-          </details>
-          <label>Emotional state<select name="emotion" defaultValue={item?.emotion || ''}>
-            {['','Calm','Focused','Anxious','Frustrated','Excited','Fearful','Other'].map(v => <option key={v} value={v}>{v || 'Select state'}</option>)}
-          </select></label>
-          <TextField label="Before-trade notes" name="beforeNotes" value={item?.beforeNotes}/><TextField label="After-trade notes" name="afterNotes" value={item?.afterNotes}/><TextField label="Trade notes" name="text" value={item?.text}/>
-          <TextField label="Mistakes" name="mistakes" value={item?.mistakes}/><TextField label="Trade review and lessons" name="lessons" value={item?.lessons}/>
-          <PictureField {...pictureProps}/>
-          <p className="form-note">Realized results are recorded separately from savings. Future returns are uncertain.</p>
-        </>}
+        {type === 'trade' && <TradeEditorFields item={item} model={model} research={research} pictureProps={pictureProps}/>}
         {type === 'board' && <>
           <Field label="Title" name="title" value={item?.title} required maxLength={240}/>
           <TextField label="Optional note, description or quote" name="quote" value={item?.quote ?? item?.description ?? item?.note} maxLength={6000}/>

@@ -9,6 +9,9 @@ export const navigationGroups = [
   { title: 'Reflection & vision', range: [7, 11] },
   { title: 'Inspiration & learning', range: [11, 15] },
 ];
+export function railGroupAction(group) {
+  return group.length === 1 ? { kind: 'navigate', label: group[0][0] } : { kind: 'toggle' };
+}
 export function CommandRail({ items, page, go, open, name, theme }) {
   const [expanded, setExpanded] = useState('');
   useEffect(() => {
@@ -28,10 +31,11 @@ export function CommandRail({ items, page, go, open, name, theme }) {
       <div className="rail-rule"/>
       {[{ title: 'Nocturne', range: [6, 7], Icon: Moon }, { title: 'Reflection & vision', range: [7, 11], Icon: Layers3 }, { title: 'Inspiration & learning', range: [11, 15], Icon: Sparkles }].map(({ title, range, Icon }) => {
         const group = items.slice(...range);
+        const action = railGroupAction(group);
         return <div className="rail-group" key={title}>
-          <button className={'rail-button ' + (group.some(([label]) => label === page) ? 'active' : '')} data-label={title} aria-label={title} aria-expanded={expanded === title}
-            onClick={() => setExpanded(expanded === title ? '' : title)}><Icon size={20}/></button>
-          {expanded === title && <div className="rail-popover"><div className="eyebrow">{title}</div>{group.map(([label, ItemIcon]) =>
+          <button className={'rail-button ' + (group.some(([label]) => label === page) ? 'active' : '')} data-label={title} aria-label={title} aria-expanded={action.kind === 'toggle' ? expanded === title : undefined}
+            onClick={() => action.kind === 'navigate' ? select(action.label) : setExpanded(expanded === title ? '' : title)}><Icon size={20}/></button>
+          {action.kind === 'toggle' && expanded === title && <div className="rail-popover"><div className="eyebrow">{title}</div>{group.map(([label, ItemIcon]) =>
             <button className={page === label ? 'active' : ''} key={label} onClick={() => select(label)}><ItemIcon size={17}/>{label}</button>)}</div>}
         </div>;
       })}

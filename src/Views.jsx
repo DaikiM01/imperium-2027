@@ -144,7 +144,7 @@ export function HabitsView({ model, updateModel }) {
   return <HabitManager model={model} updateModel={updateModel}/>;
 }
 
-export function JournalView({ model, open, trading = false }) {
+export function JournalView({ model, open, updateModel, trading = false }) {
   const list = trading ? model.trades : model.journal;
   return <>{trading ? <div className="trade-record-heading"><div><div className="eyebrow">TRADING RECORD</div><h2>Trading journal</h2>
     <p>Record closed trade results and lessons. Profit and loss are separate from savings and future targets.</p></div>
@@ -154,13 +154,13 @@ export function JournalView({ model, open, trading = false }) {
     {trading && <RealizedChart trades={model.trades}/>}
     {!list.length && <Empty>No entries yet. Add your first {trading ? 'trade record' : 'reflection'}.</Empty>}
     <div className="entry-list">{list.map(item => <article className="entry-card" key={item.id}>
-      <div className="tracker-top"><div className="eyebrow">{item.date || 'Previous entry'}</div><button className="small-icon" aria-label="Edit entry" onClick={() => open(trading ? 'trade' : 'journal', item.id)}><Pencil size={15}/></button></div>
+      <div className="tracker-top"><div className="eyebrow">{item.date || 'Previous entry'}</div><div className="journal-trade-actions"><button className="small-icon" aria-label="Edit entry" onClick={() => open(trading ? 'trade' : 'journal', item.id)}><Pencil size={15}/></button>{!trading && <button type="button" className="small-icon danger" aria-label="Delete journal entry" onClick={() => { if (window.confirm('Delete this personal journal entry?')) updateModel?.(current => ({ ...current, journal: (current.journal || []).filter(entry => entry.id !== item.id) })); }}><Trash2 size={15}/></button>}</div></div>
       {trading && <><h3>{item.title || 'Trade record'}</h3><div className="entry-tags"><span>Realized P/L: {item.pnl === null || item.pnl === '' ? 'Not entered' : formatMoney(Number(item.pnl))}</span><span>Emotion: {item.emotion || 'Not entered'}</span></div></>}
       {item.text && <p>{item.text}</p>}{item.lessons && <p><strong>Lessons:</strong> {item.lessons}</p>}
       {item.picture && <img className="entry-image" src={item.picture} alt="Trade screenshot"/>}
     </article>)}</div></>;
 }
-export function ReviewsView({ model, open }) {
+export function ReviewsView({ model, open, updateModel }) {
   const [type, setType] = useState('weekly');
   const [date, setDate] = useState(dayKey());
   const key = type + ':' + periodKey(type, date);
@@ -168,7 +168,7 @@ export function ReviewsView({ model, open }) {
   return <><PageTitle kicker="REFLECT & ADJUST" title="Periodic reviews">Review your actions, lessons and priorities each week or month.</PageTitle>
     <div className="filter-row">{['weekly','monthly'].map(t => <button key={t} className={t === type ? 'active-filter' : ''} onClick={() => setType(t)}>{t === 'weekly' ? 'Weekly' : 'Monthly'}</button>)}</div>
     <div className="toolbar"><label>Period containing <input type="date" value={date} onChange={e => setDate(e.target.value || dayKey())}/></label></div>
-    <section className="panel"><SectionHeading eyebrow={type.toUpperCase() + ' REVIEW'} title={periodKey(type, date)} action={<Action onClick={() => open('review', key)}><Pencil size={14}/> {review ? 'Edit' : 'Write'}</Action>}/>
+    <section className="panel"><SectionHeading eyebrow={type.toUpperCase() + ' REVIEW'} title={periodKey(type, date)} action={<div className="review-actions"><Action onClick={() => open('review', key)}><Pencil size={14}/> {review ? 'Edit' : 'Write'}</Action>{review && <button type="button" className="small-icon danger" aria-label={`Delete ${type} review`} onClick={() => { if (window.confirm(`Delete the ${type} review for ${periodKey(type, date)}?`)) updateModel?.(current => { const reviews = { ...(current.reviews || {}) }; delete reviews[key]; return { ...current, reviews }; }); }}><Trash2 size={15}/></button>}</div>}/>
       {review ? <div className="review-text"><p><strong>Wins</strong><br/>{review.wins || '—'}</p><p><strong>Lessons</strong><br/>{review.lessons || '—'}</p><p><strong>Next priorities</strong><br/>{review.next || '—'}</p></div> : <Empty>No review saved for this period.</Empty>}
     </section></>;
 }

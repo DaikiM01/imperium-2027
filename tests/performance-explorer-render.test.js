@@ -51,6 +51,20 @@ test('Behaviour renders incomplete and complete journal records without invalid 
   assert.match(complete,/Second setup|trade-b/);
 });
 
+test('Tags exposes personal rename, category, assignment, and safe archive controls with legacy string tags',()=>{
+  const trades=[{id:'t1',title:'Sweep entry',tags:'FOMO, News',netPnl:20},{id:'t2',title:'Breakout',tags:['News'],netPnl:-10}];
+  const html=renderToStaticMarkup(renderPerformanceSection('Tags',{...baseProps,trades,allTrades:trades,settings:{customTags:['FOMO']}}));
+  for(const phrase of ['TAG MANAGEMENT','Rename tag','Tag category','Trade assignments','Save assignments','Archive tag','Archiving removes the tag from future suggestions']) assert.ok(html.includes(phrase),`Tag manager missing ${phrase}`);
+  assert.match(html,/FOMO/);
+});
+
+test('Strategies exposes editable personal profile management without requiring demo trades',()=>{
+  const html=renderToStaticMarkup(renderPerformanceSection('Strategies',{...baseProps,settings:{strategyProfiles:[{id:'user-sequence',name:'Personal sequence',notes:'Initial notes'}]}}));
+  assert.match(html,/Manage selected personal strategy/);
+  assert.match(html,/Strategy name/);
+  assert.match(html,/Remove definition/);
+});
+
 
 test('mobile command center renders the matching Wolf and Phoenix emblems with actual scheduled habits',()=>{
   const wolf=renderToStaticMarkup(React.createElement(DisciplineEmblem,{theme:'chosen'}));
