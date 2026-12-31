@@ -94,6 +94,16 @@ test('interactive tools render directly from a populated Academy account record'
   assert.match(html, /Q3-Q3-Q3|3-3-3/);
 });
 
+test('Academy rule and strategy managers expose archival for account-created records only', () => {
+  const data = { ...populatedAcademy(), rules: [{ id: 'personal-rule', name: 'Personal risk rule', origin: 'user', text: 'Keep risk stable.' }, { id: 'protected-rule', name: 'System rule', origin: 'system', text: 'Protected.' }], strategies: [{ id: 'personal-model', name: 'Personal model', origin: 'Authenticated account', description: 'Private.' }] };
+  const html = renderToStaticMarkup(React.createElement(SequenceAcademy, { data, initialSection: 'Rules & strategies', onSave: () => {} }));
+  assert.match(html, /Archive/);
+  assert.match(html, /Personal risk rule/);
+  assert.match(html, /System rule/);
+  assert.match(html, /Personal model/);
+  assert.match(html, /Rule manager/);
+});
+
 test('all 34 chapters and 42 lessons render when selected from a populated Academy', () => {
   const data = populatedAcademy();
   const chapters = data.books.flatMap(book => book.chapters);

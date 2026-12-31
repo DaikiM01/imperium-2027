@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   academySeedIsCurrent, addAcademyChapter, addAcademyRule, addAcademyStrategy, approveAcademyResearch, buildAcademySeedRecord, deleteAcademyChapter,
-  initializeAcademyData, restoreAcademyRuleVersion, restoreAcademyVersion, saveAcademyChapter,
+  archiveAcademyRule, archiveAcademyStrategy, initializeAcademyData, moveAcademyLesson, removePersonalAcademyLesson, restoreAcademyRuleVersion, restoreAcademyVersion, saveAcademyChapter,
   saveAcademyResearch, saveAcademyRule, saveAcademyStrategy,
 } from '../src/academyModel.js';
 import { formatInTimeZone, getQuarterPositions, getUpcomingTrueOpens, secondsLabel } from '../src/quarterClock.js';
@@ -94,6 +94,34 @@ test('rules and strategies can be added and edited with reversible version recor
   assert.equal(data.rules.at(-1).id, 'personal-rule');
   assert.equal(data.strategies.at(-1).version, 2);
   assert.equal(data.strategyVersions.at(-1).snapshot.description, 'Private profile.');
+});
+
+test('personal Academy rules and strategies can be archived and restored with version snapshots', () => {
+  let data = initializeAcademyData({}, fixtureSeed);
+  data = addAcademyRule(data, { id: 'personal-rule', name: 'My rule', category: 'Execution', text: 'Keep risk fixed.' }, new Date('2027-04-01T00:00:00Z'));
+  data = addAcademyStrategy(data, { id: 'personal-strategy', name: 'My model', origin: 'Authenticated account', description: 'Private.' }, new Date('2027-04-01T00:00:00Z'));
+  data = archiveAcademyRule(data, 'personal-rule', true, new Date('2027-04-02T00:00:00Z'));
+  data = archiveAcademyStrategy(data, 'personal-strategy', true, new Date('2027-04-02T00:00:00Z'));
+  assert.equal(data.rules.find(rule => rule.id === 'personal-rule').archived, true);
+  assert.equal(data.strategies.find(strategy => strategy.id === 'personal-strategy').archived, true);
+  assert.match(data.ruleVersions.at(-1).reason, /archived/i);
+  assert.match(data.strategyVersions.at(-1).reason, /archived/i);
+  data = archiveAcademyRule(data, 'personal-rule', false, new Date('2027-04-03T00:00:00Z'));
+  data = archiveAcademyStrategy(data, 'personal-strategy', false, new Date('2027-04-03T00:00:00Z'));
+  assert.equal(data.rules.find(rule => rule.id === 'personal-rule').archived, false);
+  assert.equal(data.strategies.find(strategy => strategy.id === 'personal-strategy').archived, false);
+  assert.throws(() => archiveAcademyRule(data, 'sweep', true), /protected/i);
+  assert.throws(() => archiveAcademyStrategy(data, 'ism', true), /protected/i);
+});
+
+test('personal Academy lessons can be reordered or removed without changing other lesson identifiers', () => {
+  const chapter = { id: 'chapter', lessons: [{ id: 'system', origin: 'Seed' }, { id: 'mine', origin: 'Personal addition' }, { id: 'another', origin: 'user' }] };
+  const moved = moveAcademyLesson(chapter, 'another', -1);
+  assert.deepEqual(moved.lessons.map(lesson => lesson.id), ['system', 'another', 'mine']);
+  const removed = removePersonalAcademyLesson(moved, 'mine');
+  assert.deepEqual(removed.lessons.map(lesson => lesson.id), ['system', 'another']);
+  assert.throws(() => removePersonalAcademyLesson(chapter, 'system'), /protected/i);
+  assert.deepEqual(chapter.lessons.map(lesson => lesson.id), ['system', 'mine', 'another']);
 });
 
 test('deleting a user chapter creates a reversible curriculum snapshot', () => {

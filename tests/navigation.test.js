@@ -5,10 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import react from '@vitejs/plugin-react';
 import { createServer } from 'vite';
 
-let vite, NavigationGroups, navGroups;
+let vite, NavigationGroups, navGroups, railGroupAction;
 before(async () => {
   vite = await createServer({ root: process.cwd(), configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
-  ({ NavigationGroups } = await vite.ssrLoadModule('/src/Navigation.jsx'));
+  ({ NavigationGroups, railGroupAction } = await vite.ssrLoadModule('/src/Navigation.jsx'));
   ({ navGroups } = await vite.ssrLoadModule('/src/Views.jsx'));
 });
 after(async () => { await vite?.close(); });
@@ -31,4 +31,10 @@ test('Forge and standalone Nocturne are in the requested navigation positions', 
   const labels = navGroups.map(([label]) => label);
   assert.deepEqual(labels.slice(0, 7), ['Overview','Goal pillars','Habits','The Forge','Trading zone','Personal journal','Nocturne']);
   assert.equal(labels[7], 'Reviews');
+});
+
+test('the desktop moon rail control navigates directly to its single Nocturne destination', () => {
+  const action = railGroupAction([navGroups[6]]);
+  assert.deepEqual(action, { kind: 'navigate', label: 'Nocturne' });
+  assert.deepEqual(railGroupAction([navGroups[7], navGroups[8]]), { kind: 'toggle' });
 });

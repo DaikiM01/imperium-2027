@@ -121,6 +121,22 @@ export function archiveAcademyChapter(data = {}, bookId, chapterId, archived = t
   };
 }
 
+export function moveAcademyLesson(chapter = {}, lessonId, offset) {
+  const lessons = clone(chapter.lessons || []);
+  const index = lessons.findIndex(lesson => lesson?.id === lessonId);
+  const next = index + Math.sign(offset);
+  if (index < 0 || next < 0 || next >= lessons.length) return chapter;
+  [lessons[index], lessons[next]] = [lessons[next], lessons[index]];
+  return { ...chapter, lessons };
+}
+
+export function removePersonalAcademyLesson(chapter = {}, lessonId) {
+  const lesson = (chapter.lessons || []).find(item => item?.id === lessonId);
+  if (!lesson) return chapter;
+  if (!/user|personal/i.test(String(lesson.origin || ''))) throw new Error('Protected Academy lessons cannot be removed from the account copy.');
+  return { ...chapter, lessons: (chapter.lessons || []).filter(item => item?.id !== lessonId) };
+}
+
 export function restoreAcademyVersion(data = {}, versionId) {
   const entry = (data.curriculumVersions || []).find(version => version.id === versionId);
   if (!entry?.snapshot) throw new Error('The selected Academy version is unavailable.');
@@ -178,6 +194,29 @@ export function saveAcademyRule(data = {}, ruleId, patch, reason = 'Rule edited'
   if (!current) throw new Error('The requested rule is unavailable.');
   const ruleVersions = [...(data.ruleVersions || []), { id: `rule-${Date.parse(isoNow(now))}-${ruleId}`, ruleId, createdAt: isoNow(now), reason, snapshot: clone(current) }];
   return { ...data, rules: rules.map(rule => rule.id === ruleId ? { ...rule, ...patch, updatedAt: isoNow(now) } : rule), ruleVersions };
+}
+
+function isAccountCreated(item) {
+  const origin = String(item?.origin || '');
+  return /user|personal/i.test(origin) || /authenticated account/i.test(origin);
+}
+
+export function archiveAcademyRule(data = {}, ruleId, archived = true, now = new Date()) {
+  const current = (data.rules || []).find(rule => rule.id === ruleId);
+  if (!current) throw new Error('The requested rule is unavailable.');
+  if (!isAccountCreated(current)) throw new Error('Protected Academy rules cannot be archived.');
+  if (!!current.archived === !!archived) return data;
+  const ruleVersions = [...(data.ruleVersions || []), { id: `rule-${Date.parse(isoNow(now))}-${ruleId}`, ruleId, createdAt: isoNow(now), reason: archived ? 'User archived rule' : 'User restored rule', snapshot: clone(current) }];
+  return { ...data, rules: (data.rules || []).map(rule => rule.id === ruleId ? { ...rule, archived: !!archived, updatedAt: isoNow(now) } : rule), ruleVersions };
+}
+
+export function archiveAcademyStrategy(data = {}, strategyId, archived = true, now = new Date()) {
+  const current = (data.strategies || []).find(strategy => strategy.id === strategyId || strategy.name === strategyId);
+  if (!current) throw new Error('The requested strategy is unavailable.');
+  if (!isAccountCreated(current)) throw new Error('Protected Academy strategies cannot be archived.');
+  if (!!current.archived === !!archived) return data;
+  const strategyVersions = [...(data.strategyVersions || []), { id: `strategy-${Date.parse(isoNow(now))}-${current.id || current.name}`, strategyId: current.id || current.name, createdAt: isoNow(now), reason: archived ? 'User archived strategy' : 'User restored strategy', snapshot: clone(current) }];
+  return { ...data, strategies: (data.strategies || []).map(strategy => strategy === current ? { ...strategy, archived: !!archived, updatedAt: isoNow(now) } : strategy), strategyVersions };
 }
 
 export function restoreAcademyRuleVersion(data = {}, versionId, now = new Date()) {

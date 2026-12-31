@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Copy, Pencil, Plus, Upload } from 'lucide-react';
+import { Copy, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { Action, Empty, SectionHeading } from './Views';
 import { formatMoney } from './data';
 import { RealizedChart } from './RealizedChart';
 import { filterTrades, tradeNetPnl, tradeRealizedR } from './tradingAnalytics';
 import TradeCSVImport from './TradeCSVImport';
 
-export function TradingJournal({ model, open, onImportTrades, research = [], academy = {}, onOpenAcademyChapter = () => {} }) {
+export function TradingJournal({ model, open, onImportTrades, onDeleteTrade, research = [], academy = {}, onOpenAcademyChapter = () => {} }) {
   const [showImport,setShowImport]=useState(false);
   const [filters,setFilters]=useState({account:'',instrument:'',session:'',from:'',to:'',strategy:''});
   const records=useMemo(()=>filterTrades(model.trades,filters).reverse(),[model.trades,filters]);
@@ -23,7 +23,7 @@ export function TradingJournal({ model, open, onImportTrades, research = [], aca
     <RealizedChart trades={records}/>
     {!records.length?<Empty>{model.trades.length?'No trade matches these filters.':'No trades yet. Add a trade or import a reviewed CSV.'}</Empty>:<div className="entry-list">{records.map(item=>{
       const pnl=tradeNetPnl(item),r=tradeRealizedR(item);return <article className="entry-card journal-trade-card" key={item.id}>
-        <div className="tracker-top"><span className="eyebrow">{item.entryDate||item.date||'Date not entered'}{item.entryTime&&` · ${item.entryTime}`}{item.session&&` · ${item.session}`}</span><div className="journal-trade-actions"><button className="small-icon" aria-label={'Duplicate '+(item.title||'trade')} onClick={()=>open('trade',{clone:{...item,id:undefined,title:(item.title||'Trade')+' copy'}})}><Copy size={14}/></button><button className="small-icon" aria-label={'Edit '+(item.title||'trade')} onClick={()=>open('trade',item.id)}><Pencil size={15}/></button></div></div>
+        <div className="tracker-top"><span className="eyebrow">{item.entryDate||item.date||'Date not entered'}{item.entryTime&&` · ${item.entryTime}`}{item.session&&` · ${item.session}`}</span><div className="journal-trade-actions"><button className="small-icon" aria-label={'Duplicate '+(item.title||'trade')} onClick={()=>open('trade',{clone:{...item,id:undefined,title:(item.title||'Trade')+' copy'}})}><Copy size={14}/></button><button className="small-icon" aria-label={'Edit '+(item.title||'trade')} onClick={()=>open('trade',item.id)}><Pencil size={15}/></button><button type="button" className="small-icon danger" aria-label={'Delete '+(item.title||'trade')} onClick={()=>{if(window.confirm(`Delete “${item.title||item.instrument||'Trade record'}” from the Trading Journal? Linked research will remain unchanged.`))onDeleteTrade?.(item.id);}}><Trash2 size={15}/></button></div></div>
         <h3>{item.title||item.instrument||'Trade record'}</h3><div className="entry-tags">{item.account&&<span>{item.account}</span>}{item.instrument&&<span>{item.instrument}</span>}{item.direction&&<span>{item.direction}</span>}{item.strategy&&<span>{item.strategy}</span>}{item.strategyRuleVersion&&<span>Rules {item.strategyRuleVersion}</span>}{pnl!=null&&<span className={pnl<0?'trade-negative':'trade-positive'}>Net P/L {formatMoney(pnl)}</span>}{r!=null&&<span>R {r.toFixed(2)}</span>}</div>
         <div className="journal-trade-details">{[['Entry',item.entryPrice,item.entryDate,item.entryTime],['Exit',item.exitPrice,item.exitDate,item.exitTime]].map(([label,price,date,time])=><span key={label}><small>{label}</small>{price??'—'} · {date||'—'} {time||''}</span>)}{item.quantity!=null&&<span><small>Quantity</small>{item.quantity}</span>}{item.fees!=null&&<span><small>Fees</small>{formatMoney(Number(item.fees))}</span>}</div>
         {item.text&&<p>{item.text}</p>}{item.beforeNotes&&<p><strong>Before:</strong> {item.beforeNotes}</p>}{item.afterNotes&&<p><strong>After:</strong> {item.afterNotes}</p>}{item.lessons&&<p><strong>Review:</strong> {item.lessons}</p>}{item.emotion&&<p><strong>Emotional state:</strong> {item.emotion}</p>}{item.mistakes&&<p><strong>Mistakes:</strong> {item.mistakes}</p>}
