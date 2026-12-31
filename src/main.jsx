@@ -373,13 +373,13 @@ function App({ onSignOut, userId }) {
     await updateWorkspace(next);
     setEditor(null);
   }
-  async function restoreBackup({ workspace, records, audioFiles }) {
+  async function restoreBackup({ workspace, records, audioFiles }, onProgress) {
     await writes.current.catch(() => {});
     player.stop();
     const restored = { ...normalizeObjectiveWorkspace({ ...initialWorkspace(), ...workspace }), featuredReward: normalizeFeaturedReward(workspace.featuredReward),
       inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio),
       forge: normalizeForgeWorkspace(workspace.forge) };
-    const result = await restoreWorkspace(restored, records, audioFiles, { userId: ownerIdRef.current, expectedUpdatedAt: revisionRef.current });
+    const result = await restoreWorkspace(restored, records, audioFiles, { userId: ownerIdRef.current, expectedUpdatedAt: revisionRef.current, onProgress });
     revisionRef.current = result.updatedAt;
     setModel(restored);
     setResearch(records);

@@ -82,3 +82,39 @@ test('large personal backup encrypts and restores audio as authenticated binary 
   assert.equal(await verifyBackupAudioIntegrity(restored.audioFiles), true);
   await assert.rejects(() => decryptBackupFilePayload(encryptedFile, 'wrong-temporary-passphrase'), /could not be authenticated/);
 });
+
+test('chunked backup rejects missing, modified, duplicated and reordered encrypted chunks', async () => {
+  const chunkBytes = 1024 * 1024;
+  const workspace = { habits: [], trades: [], journal: [], board: [], milestones: [], goals: {}, history: {}, reviews: {} };
+  const sourceFiles = [{ id: 'synthetic-integrity-audio', name: 'Synthetic integrity fixture',
+    blob: new Blob([new Uint8Array(chunkBytes * 2).map((_, index) => index % 251)], { type: 'audio/mpeg' }) }];
+  const payload = await createPersonalBackup(workspace, [], 'disposable-account', { audioFiles: sourceFiles, includeAudioData: false });
+  const encrypted = await encryptBackupFilePayload(payload, 'temporary-integrity-passphrase', sourceFiles);
+  const bytes = new Uint8Array(await encrypted.arrayBuffer());
+  const magicLength = new TextEncoder().encode('IMPERIUM-ENCRYPTED-BACKUP/2\n').length;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const headerLength = view.getUint32(magicLength, false);
+  const headerStart = magicLength + 4;
+  const header = JSON.parse(new TextDecoder().decode(bytes.slice(headerStart, headerStart + headerLength)));
+  const audioOffset = headerStart + headerLength + header.records[0].size + header.records[0].chunks * 16;
+  const cipherChunkLength = chunkBytes + 16;
+  const chunkA = bytes.slice(audioOffset, audioOffset + cipherChunkLength);
+  const chunkB = bytes.slice(audioOffset + cipherChunkLength, audioOffset + cipherChunkLength * 2);
+  assert.equal(chunkA.length, chunkB.length);
+
+  const swapped = bytes.slice(); swapped.set(chunkB, audioOffset); swapped.set(chunkA, audioOffset + cipherChunkLength);
+  const duplicated = bytes.slice(); duplicated.set(chunkA, audioOffset + cipherChunkLength);
+  const modified = bytes.slice(); modified[audioOffset + 7] ^= 0x40;
+  const cases = [
+    ['reordered', new Blob([swapped])],
+    ['duplicated', new Blob([duplicated])],
+    ['modified', new Blob([modified])],
+    ['missing', new Blob([bytes.slice(0, -1)])],
+  ];
+  for (const [label, damaged] of cases) {
+    await assert.rejects(() => decryptBackupFilePayload(damaged, 'temporary-integrity-passphrase'), error => {
+      assert.match(error.message, /could not be authenticated|truncated or has extra data/);
+      return true;
+    }, `${label} chunk data must be rejected`);
+  }
+});

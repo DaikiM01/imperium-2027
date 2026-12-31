@@ -102,15 +102,15 @@ export function WorkspaceBackup({ model, records, onClose, onRestore }) {
     finally { updateStage(''); setBusy(false); }
   }
   async function restore() {
-    setBusy(true); setMessage('');
+    setBusy(true); setMessage(''); updateStage('Checking the current account and workspace version…');
     try {
       const currentOwner = getStorageUser();
       if (!pending?.ownerId || pending.ownerId !== currentOwner) throw new Error('This backup does not belong to the currently signed-in account.');
       if (!replaceConfirmed) throw new Error('Review the restore preview and confirm replacement before continuing.');
-      await onRestore(pending); onClose();
+      await onRestore(pending, updateStage); onClose();
     }
-    catch (error) { setMessage(error.message || 'Restore failed. Your existing workspace has been kept.'); }
-    finally { setBusy(false); }
+    catch (error) { setMessage(error.message || 'Restore did not complete. Review the error; do not assume all data was restored.'); }
+    finally { updateStage(''); setBusy(false); }
   }
   async function download() {
     beginExport();

@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { stageResearchSnapshot, applyResearchSnapshot, sameStoredJson } from './researchRestore.js';
 
 let activeUserId = null;
 export function setStorageUser(userId) { activeUserId = userId || null; }
@@ -60,6 +61,33 @@ export class WorkspaceConflictError extends Error {
   }
 }
 
+export class WorkspaceRestoreError extends Error {
+  constructor(stage, cause) {
+    const stageLabels = {
+      preflight: 'checking the current account and workspace revision',
+      'prepare-research': 'staging Academy and research records',
+      workspace: 'saving the workspace snapshot',
+      'remove-obsolete-research': 'removing records absent from the selected backup',
+      'restore-local-audio': 'restoring device-local audio',
+      verify: 'verifying the completed restore',
+    };
+    const effects = {
+      preflight: 'No restore writes were started.',
+      'prepare-research': 'The workspace was not replaced; some new backup research IDs may have been added, while existing research was left unchanged.',
+      workspace: 'Some new research IDs may have been staged; obsolete research was not removed.',
+      'remove-obsolete-research': 'The workspace snapshot was saved; research reconciliation may be partial.',
+      'restore-local-audio': 'The workspace and research were saved; local audio restoration may be incomplete.',
+      verify: 'Restore writes may have completed, but final verification did not confirm the result.',
+    };
+    super(`Restore stopped while ${stageLabels[stage] || 'saving restored data'}. ${effects[stage] || 'Do not assume the restore completed.'} ${cause?.message || 'Review the current account state before continuing.'} The selected backup is still available. Retry the same backup only after reviewing any newer-data conflict.`);
+    this.name = 'WorkspaceRestoreError';
+    this.code = 'WORKSPACE_RESTORE_PARTIAL';
+    this.stage = stage;
+    this.retryable = true;
+    this.cause = cause;
+  }
+}
+
 export async function readWorkspaceSnapshot(expectedUserId) {
   const userId = requireUser(expectedUserId);
   await verifyStorageSession(userId);
@@ -89,30 +117,91 @@ export async function writeWorkspace(value, { userId: expectedUserId, expectedUp
   if (!data?.updated_at) throw new WorkspaceConflictError();
   return { updatedAt: data.updated_at };
 }
-export async function restoreWorkspace(workspace, records, audioFiles = [], { userId: expectedUserId, expectedUpdatedAt } = {}) {
+export async function restoreWorkspace(workspace, records, audioFiles = [], { userId: expectedUserId, expectedUpdatedAt, onProgress = () => {} } = {}) {
   const userId = requireUser(expectedUserId);
-  const revision = await writeWorkspace(workspace, { userId, expectedUpdatedAt });
-  await verifyStorageSession(userId);
-  const { error: deleteError } = await supabase.from('imperium_research').delete().eq('user_id', userId);
-  if (deleteError) throw deleteError;
-  if (records.length) {
+  let stage = 'preflight';
+  const progress = value => { try { onProgress(value); } catch {} };
+  try {
+    progress('Checking the current account and workspace version…');
     await verifyStorageSession(userId);
-    const { error } = await supabase.from('imperium_research').insert(records.map(record => ({ user_id: userId, record_id: record.id, record })));
-    if (error) throw error;
+    const before = await readWorkspaceSnapshot(userId);
+    const workspaceAlreadyRestored = sameStoredJson(before.workspace, workspace);
+    if (!workspaceAlreadyRestored && expectedUpdatedAt !== undefined && before.updatedAt !== expectedUpdatedAt) {
+      throw new WorkspaceConflictError('A newer workspace revision exists. No research or workspace data was changed; refresh and review the current account before restoring.');
+    }
+
+    // Stage records before the workspace write, and do not remove anything yet.
+    // This makes a partial network failure additive and safe to retry.
+    stage = 'prepare-research';
+    progress('Staging missing research records…');
+    const researchOps = {
+      verifyOwner: () => verifyStorageSession(userId),
+      readAll: async () => {
+        const { data, error } = await supabase.from('imperium_research').select('record_id,record').eq('user_id', userId);
+        if (error) throw error;
+        return data || [];
+      },
+      insert: async record => {
+        const { error } = await supabase.from('imperium_research').insert({ user_id: userId, record_id: record.id, record });
+        if (error) throw error;
+      },
+      updateIfUnchanged: async (id, previous, record) => {
+        const { data, error } = await supabase.from('imperium_research').update({ record })
+          .eq('user_id', userId).eq('record_id', id).filter('record', 'eq', JSON.stringify(previous)).select('record_id').maybeSingle();
+        if (error) throw error;
+        return Boolean(data?.record_id);
+      },
+      removeIfUnchanged: async (id, previous) => {
+        const { data, error } = await supabase.from('imperium_research').delete()
+          .eq('user_id', userId).eq('record_id', id).filter('record', 'eq', JSON.stringify(previous)).select('record_id').maybeSingle();
+        if (error) throw error;
+        return Boolean(data?.record_id);
+      },
+    };
+    const targetIds = await stageResearchSnapshot(records, researchOps);
+
+    stage = 'workspace';
+    progress('Saving the workspace snapshot…');
+    await verifyStorageSession(userId);
+    const current = await readWorkspaceSnapshot(userId);
+    // A previous attempt may have saved the exact target before another step
+    // failed. Recognize that state so retry can resume without overwriting a
+    // newer, different workspace.
+    const revision = sameStoredJson(current.workspace, workspace)
+      ? { updatedAt: current.updatedAt }
+      : await writeWorkspace(workspace, { userId, expectedUpdatedAt });
+
+    stage = 'remove-obsolete-research';
+    progress('Reconciling Academy and research records…');
+    await applyResearchSnapshot(records, targetIds, researchOps);
+
+    stage = 'restore-local-audio';
+    progress('Merging local audio originals…');
+    const db = await database();
+    try {
+      await verifyStorageSession(userId);
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('audio', 'readwrite');
+        // Merge by stable ID. A data-only or partial backup never clears audio
+        // that was not included. IndexedDB commits the batch atomically.
+        const store = tx.objectStore('audio'); audioFiles.forEach(file => store.put(file));
+        tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error || new Error('Audio restore failed.'));
+      });
+    } finally { db.close(); }
+
+    stage = 'verify';
+    progress('Verifying the restored workspace…');
+    await verifyStorageSession(userId);
+    const verified = await readWorkspaceSnapshot(userId);
+    if (!sameStoredJson(verified.workspace, workspace) || verified.updatedAt !== revision.updatedAt) {
+      throw new WorkspaceConflictError('The workspace changed while restore was finishing. The newer version was kept. Review it before retrying.');
+    }
+    progress('Restore verified.');
+    return revision;
+  } catch (error) {
+    if (error instanceof WorkspaceRestoreError) throw error;
+    throw new WorkspaceRestoreError(stage, error);
   }
-  const db = await database();
-  try { await verifyStorageSession(userId); }
-  catch (error) { db.close(); throw error; }
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction('audio', 'readwrite');
-    // Merge backup originals by stable ID. An emergency or partial backup must
-    // never clear unrelated device-local audio that was not included in it.
-    const store = tx.objectStore('audio'); audioFiles.forEach(file => store.put(file));
-    tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error || new Error('Audio restore failed.'));
-  });
-  db.close();
-  await verifyStorageSession(userId);
-  return revision;
 }
 export function legacyData() {
   // Shared legacy browser data is intentionally not auto-imported into an account.
