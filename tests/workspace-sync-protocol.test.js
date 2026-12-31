@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileWorkspaceOperation } from '../src/workspaceSyncProtocol.js';
+import { reconcileWorkspaceOperation, sanitizeWorkspaceSyncDiagnostic } from '../src/workspaceSyncProtocol.js';
 
 function operation(base, local, revision = 'r1') {
   return { operationId: 'stable-op', userId: 'disposable-a', operationType: 'workspace', recordId: 'workspace',
@@ -69,3 +69,79 @@ test('CAS race is retried against a fresh revision and preserves the competing d
   assert.equal(writes, 2);
 });
 
+test('exhausted CAS retries with non-conflicting changes stay pending instead of becoming an unresolvable conflict', async () => {
+  let remote = { workspace: { profile: { title: 'Monarch', theme: 'black' }, note: 'base' }, updatedAt: 'r1' };
+  let writes = 0;
+  const result = await reconcileWorkspaceOperation(operation(remote.workspace,
+    { profile: { title: 'Monarch', theme: 'gold' }, note: 'base' }), {
+    read: async () => remote,
+    maxAttempts: 1,
+    write: async () => {
+      writes += 1;
+      remote = { workspace: { profile: { title: 'Monarch', theme: 'black' }, note: 'cloud-only change' }, updatedAt: 'r2' };
+      const error = new Error('Compare-and-swap conflict'); error.code = 'WORKSPACE_CONFLICT'; throw error;
+    },
+  });
+  assert.equal(writes, 1);
+  assert.equal(result.status, 'pending');
+  assert.equal(result.error.code, 'WORKSPACE_SYNC_CONTENTION');
+  assert.match(result.error.message, /Non-conflicting changes remain queued/);
+});
+
+test('sync diagnostics distinguish zero-row CAS responses without capturing workspace payloads', async () => {
+  const events = [];
+  const base = { preference: 'before' };
+  const result = await reconcileWorkspaceOperation(operation(base, { preference: 'after' }), {
+    read: async () => ({ workspace: base, updatedAt: 'server-revision-1' }),
+    write: async () => {
+      const error = new Error('A row-level security policy rejected the conditional update.');
+      error.code = 'WORKSPACE_CONFLICT';
+      error.syncDiagnostic = { reason: 'zero-rows', code: null, status: null };
+      throw error;
+    },
+    maxAttempts: 1,
+    onDiagnostic: event => events.push(event),
+  });
+  assert.equal(result.status, 'pending');
+  assert.equal(events.find(event => event.phase === 'conditional-write-error')?.reason, 'zero-rows');
+  assert.equal(events.find(event => event.phase === 'conditional-write-start')?.expectedRevision, 'server-revision-1');
+  assert.equal(events.some(event => JSON.stringify(event).includes('preference')), false);
+  assert.equal(events.some(event => JSON.stringify(event).includes('after')), false);
+});
+
+
+
+test('JSONB readback confirms writes when optional undefined fields are omitted', async () => {
+  const base = { audio: { tracks: [{ id: 'synthetic-track', name: 'Synthetic', hasFile: false, peaks: [0.25] }] } };
+  const target = { audio: { tracks: [{ id: 'synthetic-track', name: 'Synthetic', hasFile: false, peaks: undefined }] } };
+  let remote = { workspace: base, updatedAt: 'r1' };
+  let writes = 0;
+  const result = await reconcileWorkspaceOperation(operation(base, target), {
+    read: async () => remote,
+    write: async (value, revision) => {
+      writes += 1;
+      assert.equal(revision, 'r1');
+      remote = { workspace: JSON.parse(JSON.stringify(value)), updatedAt: 'r2' };
+      return { updatedAt: 'r2', affectedRows: 1 };
+    },
+  });
+  assert.equal(result.status, 'saved');
+  assert.equal(writes, 1);
+  assert.equal(result.remote.updatedAt, 'r2');
+  assert.equal(Object.hasOwn(result.remote.workspace.audio.tracks[0], 'peaks'), false);
+});
+
+
+test('sync diagnostic sanitizer never emits workspace content even when called with the wrong operation shape', () => {
+  const privateMarker = 'private-workspace-marker';
+  const malformedCallShape = sanitizeWorkspaceSyncDiagnostic('account-id-must-not-log', {
+    operationId: 'full-operation-id', value: { privateMarker }, baseWorkspace: { privateMarker },
+  });
+  assert.deepEqual(malformedCallShape, { operation: '' });
+  const safe = sanitizeWorkspaceSyncDiagnostic({ operationId: 'abcdefgh-1234' }, {
+    phase: 'local-acknowledgement', acknowledged: true, disposition: 'cleared',
+    value: { privateMarker }, userId: 'account-id-must-not-log',
+  });
+  assert.deepEqual(safe, { operation: 'abcdefgh', phase: 'local-acknowledgement', disposition: 'cleared', acknowledged: true });
+  assert.equal(JSON.stringify(safe).includes(privateMarker), false);
+});

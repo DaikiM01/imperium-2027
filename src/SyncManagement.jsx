@@ -24,7 +24,14 @@ export function SyncManagement({ userId, onResult }) {
       const result = await action();
       await onResult?.(result);
       await refresh();
-      if (result?.status === 'pending') setError('The changes are safe on this device. Cloud synchronization will retry when the connection returns.');
+      if (result?.status === 'pending') {
+        const message = result.error?.code === 'WORKSPACE_SYNC_CONTENTION'
+          ? result.error.message
+          : typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'The changes are safe on this device. Cloud synchronization will retry when the connection returns.'
+            : 'The changes are safe on this device, but cloud confirmation is still pending. Retry synchronization when the connection is stable.';
+        setError(message);
+      }
     } catch (failure) { setError(failure?.message || 'Synchronization did not complete. Your saved device copy remains available.'); }
     finally { setBusy(false); }
   };
@@ -46,14 +53,25 @@ export function SyncManagement({ userId, onResult }) {
       <button className="text-link" type="button" onClick={refresh}>Refresh status</button>
     </div>
     {workspaceConflict && <div className="sync-conflict-review" role="alert">
-      <div className="sync-conflict-title"><AlertTriangle size={17}/><strong>Choose how to resolve each newer change</strong></div>
-      <p className="form-note">Both device and cloud copies are retained. Select the version to keep for every conflict before syncing.</p>
-      {conflicts.map(item => <label className="sync-conflict-choice" key={item.path}><span>{item.path} <small>{item.kind === 'delete-versus-edit' ? ' · delete versus edit' : item.kind === 'simultaneous-reorder' ? ' · ordering' : ''}</small></span>
-        <select value={choices[item.path] || ''} onChange={event => setChoices(current => ({ ...current, [item.path]: event.target.value }))}>
-          <option value="">Choose version…</option><option value="local">Keep this device</option><option value="remote">Use cloud version</option>
-        </select>
-      </label>)}
-      <button className="gold-button" type="button" disabled={busy || !allChosen} onClick={() => run(() => resolvePendingWorkspaceConflict(userId, choices))}><Check size={15}/>Resolve and sync</button>
+      {conflicts.length ? <>
+        <div className="sync-conflict-title"><AlertTriangle size={17}/><strong>Choose how to resolve each newer change</strong></div>
+        <p className="form-note">Both device and cloud copies are retained. Select the version to keep for every conflict before syncing.</p>
+        {conflicts.map(item => <label className="sync-conflict-choice" key={item.path}><span>{item.path} <small>{item.kind === 'delete-versus-edit' ? ' · delete versus edit' : item.kind === 'simultaneous-reorder' ? ' · ordering' : ''}</small></span>
+          <select value={choices[item.path] || ''} onChange={event => setChoices(current => ({ ...current, [item.path]: event.target.value }))}>
+            <option value="">Choose version…</option><option value="local">Keep this device</option><option value="remote">Use cloud version</option>
+          </select>
+        </label>)}
+        <button className="gold-button" type="button" disabled={busy || !allChosen} onClick={() => run(() => resolvePendingWorkspaceConflict(userId, choices))}><Check size={15}/>Resolve and sync</button>
+      </> : <>
+        <div className="sync-conflict-title"><AlertTriangle size={17}/><strong>Both versions can be combined safely</strong></div>
+        <p className="form-note">No field-level conflict needs a choice. Retry to preserve and synchronize the combined changes.</p>
+        <button className="gold-button" type="button" disabled={busy} onClick={() => run(async () => {
+          const workspace = await synchronizePendingWorkspace(userId);
+          const research = await synchronizePendingResearch(userId);
+          return { ...workspace, status: workspace.status === 'conflict' || research.status === 'conflict' ? 'conflict' : workspace.status === 'pending' || research.status === 'pending' ? 'pending' : 'saved',
+            pendingCount: (workspace.pendingCount || 0) + (research.pendingCount || 0) };
+        })}><RefreshCw size={15}/>{busy ? 'Retrying…' : 'Combine changes and retry'}</button>
+      </>}
     </div>}
     {researchConflicts.map(item => <div className="sync-conflict-review" role="alert" key={item.operationId}>
       <div className="sync-conflict-title"><AlertTriangle size={17}/><strong>Research changes need a choice</strong></div>

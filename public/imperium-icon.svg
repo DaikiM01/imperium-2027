@@ -1,15 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#050505"/>
-  <circle cx="256" cy="256" r="215" fill="none" stroke="#8c713a" stroke-width="2"/>
-  <circle cx="256" cy="256" r="190" fill="none" stroke="#5b4b2d" stroke-width="2" stroke-dasharray="2 12"/>
-  <path d="M256 101 122 333h268Z" fill="#c5a059" fill-opacity=".035" stroke="#c5a059" stroke-width="3"/>
-  <g fill="#11100d" stroke="#c5a059" stroke-width="3">
-    <circle cx="256" cy="101" r="34"/><circle cx="122" cy="333" r="34"/><circle cx="390" cy="333" r="34"/>
+  <rect width="512" height="512" rx="112" fill="#050505"/>
+  <circle cx="256" cy="256" r="218" fill="none" stroke="#9a7b40" stroke-width="3"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#62502e" stroke-width="2" stroke-dasharray="2 11"/>
+  <circle cx="256" cy="256" r="164" fill="none" stroke="#473a25" stroke-width="1.4"/>
+  <path d="M256 91 113 339h286Z" fill="#c5a059" fill-opacity=".035" stroke="#c5a059" stroke-width="3.4"/>
+  <g fill="#11100d" stroke="#c5a059" stroke-width="3.4">
+    <circle cx="256" cy="91" r="36"/><circle cx="113" cy="339" r="36"/><circle cx="399" cy="339" r="36"/>
   </g>
-  <g fill="#e2c889" text-anchor="middle" font-family="Georgia,serif" font-size="40">
-    <text x="256" y="114">3</text><text x="122" y="347">6</text><text x="390" y="347">9</text>
+  <g fill="#e5cc91" text-anchor="middle" font-family="Georgia,serif" font-size="42">
+    <text x="256" y="105">3</text><text x="113" y="354">6</text><text x="399" y="354">9</text>
   </g>
-  <text x="256" y="252" text-anchor="middle" fill="#eee6d6" font-family="Georgia,serif" font-size="41" letter-spacing="4">IMPERIUM</text>
-  <text x="256" y="286" text-anchor="middle" fill="#b69755" font-family="Georgia,serif" font-size="16" letter-spacing="5">MMXXVII</text>
-  <text x="256" y="433" text-anchor="middle" fill="#b6a988" font-family="Arial,sans-serif" font-size="12" letter-spacing="2.4">YOUR EMPIRE · EVERYWHERE</text>
+  <path d="M195 192h122v12h-54v116h54v12H195v-12h54V204h-54z" fill="#f0dfb7"/>
+  <path d="M222 178h68M222 343h68" stroke="#c5a059" stroke-width="2" opacity=".65"/>
+  <text x="256" y="385" text-anchor="middle" fill="#b69755" font-family="Georgia,serif" font-size="19" letter-spacing="5">MMXXVII</text>
 </svg>

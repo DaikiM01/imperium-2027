@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Clock, ImagePlus, Trash2, Plus, Pencil, ChevronUp, ChevronDown } from 'lucide-react';
-import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personalQuotes, deviceTimeZone, formatLocalTime, removeUploadedBackground } from './personalization';
+import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personalQuotes, deviceTimeZone, formatLocalTime, removeUploadedBackground, mobileNavigationChoices, setMobileNavigationDestination, moveMobileNavigation, defaultMobileNavigation, quickRecordChoices, toggleQuickRecordAction, moveQuickRecordAction, defaultQuickRecordActions } from './personalization';
 import { dayKey } from './data';
 import { readPicture } from './storage';
 import { newId } from './Editor';
 import { displayGreeting } from './timeGreeting.js';
 import { Laurel } from './ImperialArt';
 import { moveInspiration, normalizeInspirations } from './visionBoardModel.js';
+import { SaveChangesButton } from './PwaFoundation.jsx';
 
 export function PhoenixMark({size = 48}) {
   return <svg width={size} height={size} viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -41,7 +42,16 @@ function EyeOverlay({eyes}) {
 }
 export function AmbientBackground({prefs, page, reduced}) {
   const layer = useRef(null);
-  const bg = backgroundFor(prefs, page);
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 700px)');
+    const change = event => setMobile(event.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  const bg = backgroundFor(prefs, page, { mobile });
+  const workSection = ['Habits','The Forge','Trading zone','Infinite Sequence','Academy','Personal journal','Vision board'].includes(page);
+  const wallpaperOpacity = prefs.adaptiveIntensity && workSection ? prefs.wallpaperOpacity * .5 : prefs.wallpaperOpacity;
   useEffect(() => {
     const el = layer.current;
     if (!el || reduced || !prefs.effects || !window.matchMedia('(pointer: fine)').matches) return;
@@ -60,7 +70,9 @@ export function AmbientBackground({prefs, page, reduced}) {
     return () => { window.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', reset); reset(); };
   }, [prefs.effects, prefs.motion, reduced]);
   return <div ref={layer} className={'ambient-background ' + (prefs.effects && !reduced ? 'ambient-active' : '')} aria-hidden="true"
-    style={{'--bg-bright': prefs.brightness + '%', '--bg-blur': prefs.blur + 'px', '--bg-shade': prefs.darkness / 100, '--bg-overlay': prefs.overlay / 100}}>
+    style={{'--bg-bright': prefs.brightness + '%', '--bg-blur': prefs.blur + 'px', '--bg-shade': prefs.darkness / 100, '--bg-overlay': prefs.overlay / 100,
+      '--wallpaper-opacity': wallpaperOpacity / 100, '--wallpaper-fit': prefs.wallpaperFit,
+      '--wallpaper-x': prefs.focalX + '%', '--wallpaper-y': prefs.focalY + '%', '--wallpaper-fade': (100 - prefs.wallpaperFade * .24) + '%'}}>
     <div className="ambient-image" style={{backgroundImage:'url(' + JSON.stringify(bg.image) + ')'}}>
       {!reduced && prefs.effects && prefs.eyes?.imageId === bg.id && prefs.eyes.enabled && <EyeOverlay eyes={{...prefs.eyes, image:bg.image}}/>}
     </div>
@@ -90,8 +102,9 @@ export function PersonalHome({prefs, go, model}) {
     </div>
   </section>;
 }
-export function PersonalizationView({prefs, update, reduced}) {
+export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
   const [section, setSection] = useState('Home');
+  const [mobileAssignment, setMobileAssignment] = useState(false);
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
   const [quoteText, setQuoteText] = useState('');
@@ -171,15 +184,54 @@ export function PersonalizationView({prefs, update, reduced}) {
             value={eyes[key]} onChange={e => patchEyes({[key]:+e.target.value})}/><span>{eyes[key]}%</span></label>)}
       </div>}
       <div className="personal-apply"><label>Section<select value={section} onChange={e => setSection(e.target.value)}>{backgroundSections.map(s => <option key={s}>{s}</option>)}</select></label>
-        <button className="gold-button" disabled={!previewBg} onClick={() => { patch({backgrounds:{...prefs.backgrounds, [section]:preview}}); setMessage('Background applied to ' + section + '.'); }}>Apply background</button></div>
+        <label className="studio-toggle mobile-wallpaper-toggle"><span>Apply to mobile only</span><input type="checkbox" checked={mobileAssignment} onChange={e => setMobileAssignment(e.target.checked)}/></label>
+        <button className="gold-button" disabled={!previewBg} onClick={() => {
+          const key = mobileAssignment ? 'mobileBackgrounds' : 'backgrounds';
+          patch({[key]:{...(prefs[key] || {}), [section]:preview}});
+          setMessage((mobileAssignment ? 'Mobile background' : 'Background') + ' applied to ' + section + '.');
+        }}>Apply background</button>
+        <button type="button" className="text-link" onClick={() => {
+          const key = mobileAssignment ? 'mobileBackgrounds' : 'backgrounds';
+          const next = {...(prefs[key] || {})}; delete next[section]; patch({[key]:next});
+          setMessage('The ' + section + ' override was removed. It now inherits the account background.');
+        }}>Use inherited background</button>
+      </div>
+      <p className="form-note">Section-specific assignments inherit the account background when removed. Uploaded originals remain in your private workspace.</p>
       {message && <p role="status">{message}</p>}
     </section>
     <section className="panel"><div className="eyebrow">DISPLAY</div><h2>Motion & lighting</h2>
       <label className="studio-toggle">Interactive lighting and parallax<input type="checkbox" checked={prefs.effects} onChange={e => patch({effects:e.target.checked})}/></label>
       {reduced && <p>Reduced effects are active. Background motion is disabled.</p>}
-      {[['motion','Motion intensity'],['brightness','Brightness'],['darkness','Darkness'],['blur','Blur'],['overlay','Overlay intensity']].map(([key,label]) =>
+      <label className="studio-toggle">Reduce wallpaper intensity in workspaces<input type="checkbox" checked={prefs.adaptiveIntensity} onChange={e => patch({adaptiveIntensity:e.target.checked})}/></label>
+      {[['wallpaperOpacity','Wallpaper visibility'],['wallpaperFade','Soft edge fade'],['focalX','Image focal point · horizontal'],['focalY','Image focal point · vertical'],['motion','Motion intensity'],['brightness','Brightness'],['darkness','Darkness'],['blur','Blur'],['overlay','Overlay intensity']].map(([key,label]) =>
         <label className="personal-slider" key={key}>{label}<input type="range" min="0" max={key === 'blur' ? 20 : 100} value={prefs[key]} onChange={e => patch({[key]:Number(e.target.value)})}/><span>{prefs[key]}{key === 'blur' ? 'px' : '%'}</span></label>)}
+      <label className="personal-field">Image fitting<select value={prefs.wallpaperFit} onChange={event => patch({wallpaperFit:event.target.value})}><option value="cover">Fill screen</option><option value="contain">Show full image</option></select></label>
+      <button type="button" className="text-link" onClick={() => patch({wallpaperOpacity:25,wallpaperFade:65,wallpaperFit:'cover',focalX:50,focalY:50,blur:0,darkness:45,overlay:35})}>Reset background effects</button>
     </section>
+    <section className="panel"><div className="eyebrow">MOBILE ASCENSION</div><h2>Bottom navigation</h2>
+      <p>Home and More stay available. Choose and order the three shortcuts between them.</p>
+      <div className="mobile-nav-customizer">{prefs.mobileNav.map((destination,index) => <div className="mobile-nav-custom-row" key={index}>
+        <label>Shortcut {index + 1}<select value={destination} onChange={event => patch({mobileNav:setMobileNavigationDestination(prefs.mobileNav,index,event.target.value)})}>
+          {mobileNavigationChoices.filter(option => option === destination || !prefs.mobileNav.includes(option)).map(option => <option key={option}>{option}</option>)}
+        </select></label>
+        <button type="button" className="small-icon" aria-label={'Move shortcut ' + (index + 1) + ' left'} disabled={!index} onClick={() => patch({mobileNav:moveMobileNavigation(prefs.mobileNav,index,-1)})}><ChevronUp size={15}/></button>
+        <button type="button" className="small-icon" aria-label={'Move shortcut ' + (index + 1) + ' right'} disabled={index === 2} onClick={() => patch({mobileNav:moveMobileNavigation(prefs.mobileNav,index,1)})}><ChevronDown size={15}/></button>
+      </div>)}</div>
+      <button type="button" className="text-link" onClick={() => patch({mobileNav:defaultMobileNavigation})}>Reset mobile navigation</button>
+    </section>
+    <section className="panel"><div className="eyebrow">QUICK RECORD</div><h2>Choose your actions</h2><p>Select the shortcuts shown on the Command Center.</p>
+      <div className="quick-record-customizer">{prefs.quickRecordActions.map((action,index) => {
+        const choice = quickRecordChoices.find(item => item[0] === action);
+        if (!choice) return null;
+        return <div className="quick-record-custom-row" key={action}><label className="quote-choice"><input type="checkbox" checked onChange={() => patch({quickRecordActions:toggleQuickRecordAction(prefs.quickRecordActions,action,false)})}/><span>{choice[1]}</span></label>
+          <button type="button" className="small-icon" aria-label={'Move ' + choice[1] + ' up'} disabled={!index} onClick={() => patch({quickRecordActions:moveQuickRecordAction(prefs.quickRecordActions,index,-1)})}><ChevronUp size={14}/></button>
+          <button type="button" className="small-icon" aria-label={'Move ' + choice[1] + ' down'} disabled={index === prefs.quickRecordActions.length - 1} onClick={() => patch({quickRecordActions:moveQuickRecordAction(prefs.quickRecordActions,index,1)})}><ChevronDown size={14}/></button>
+        </div>;
+      })}
+      {quickRecordChoices.filter(([id]) => !prefs.quickRecordActions.includes(id)).map(([id,label]) => <label className="quote-choice" key={id}><input type="checkbox" onChange={() => patch({quickRecordActions:toggleQuickRecordAction(prefs.quickRecordActions,id,true)})}/><span>{label}</span></label>)}</div>
+      <button type="button" className="text-link" onClick={() => patch({quickRecordActions:defaultQuickRecordActions})}>Reset Quick Record actions</button>
+    </section>
+    {onSaveChanges && <SaveChangesButton onSaveChanges={onSaveChanges}/>}
   </div>;
 }
 export function PersonalInspiration({prefs, model, open, updateModel}) {

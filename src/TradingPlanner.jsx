@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { dayKey } from './data';
 import { PayoutLedger } from './PayoutLedger.jsx';
 
-export function TradingPlanner({ value = {}, update, legacyEvents = [], updateLegacyEvents }) {
+export function TradingPlanner({ value = {}, update, legacyEvents = [], updateLegacyEvents, initialAction = '', onQuickActionConsumed }) {
   const date = dayKey();
   const [day, setDay] = useState(date);
   const [account, setAccount] = useState('');
@@ -25,6 +25,6 @@ export function TradingPlanner({ value = {}, update, legacyEvents = [], updateLe
       <p>{(value.accounts || []).join(' · ') || 'No account labels recorded.'}</p>
       <small>Existing labels remain available to the Trading Journal. Prop firm accounts can also be added under each firm in the ledger below.</small>
     </section>
-    <PayoutLedger value={value} legacyEvents={legacyEvents} update={update} updateLegacyEvents={updateLegacyEvents}/>
+    <PayoutLedger value={value} legacyEvents={legacyEvents} update={update} updateLegacyEvents={updateLegacyEvents} initialAction={initialAction} onQuickActionConsumed={onQuickActionConsumed}/>
   </div>;
 }

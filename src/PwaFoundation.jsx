@@ -1,46 +1,172 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { HardDrive, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { HardDrive, RefreshCw, Save } from 'lucide-react';
 
 const BUILD_VERSION = typeof __IMPERIUM_BUILD_VERSION__ === 'string' ? __IMPERIUM_BUILD_VERSION__ : 'development';
-
+const updateListeners = new Set();
+let updateRegistration = null;
+let updateRegistrationPromise = null;
+const observedRegistrations = new WeakSet();
+let updateApproved = false;
+let updateState = { available: false, checking: false, applying: false, error: '', version: '', checkedAt: null };
+function publishUpdateState(patch) {
+  updateState = { ...updateState, ...patch };
+  for (const listener of updateListeners) listener();
+}
+function subscribeUpdateState(listener) { updateListeners.add(listener); return () => updateListeners.delete(listener); }
+const getUpdateSnapshot = () => updateState;
+export function usePwaUpdateStatus() {
+  return useSyncExternalStore(subscribeUpdateState, getUpdateSnapshot, getUpdateSnapshot);
+}
+export function canApplyPwaUpdate({ activeEdit = false, activeWorkout = false, backupActive = false, pendingOperations = false } = {}) {
+  return !activeEdit && !activeWorkout && !backupActive && !pendingOperations;
+}
+function hasDirtyForm(form) {
+  if (!form) return false;
+  return [...form.querySelectorAll('input, textarea, select')].some(field => {
+    if (field.type === 'file') return Boolean(field.files?.length);
+    if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;
+    if (field instanceof HTMLSelectElement) return [...field.options].some(option => option.selected !== option.defaultSelected);
+    return field.value !== field.defaultValue;
+  });
+}
+function pageHasUnsafeEdits() {
+  const activeField = document.activeElement?.matches?.('input:not([type="submit"]):not([type="button"]), textarea, select, [contenteditable="true"]');
+  const blockingDialog = [...document.querySelectorAll('.dialog-backdrop .dialog')].some(dialog => !dialog.classList.contains('settings-editor'));
+  const dirtyForm = [...document.querySelectorAll('.page-content form, .settings-editor .dialog-form')].some(hasDirtyForm);
+  return Boolean(activeField || blockingDialog || dirtyForm);
+}
+async function readWaitingVersion(worker) {
+  if (!worker || typeof MessageChannel === 'undefined') return '';
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const timeout = window.setTimeout(() => { channel.port1.close(); resolve(''); }, 900);
+    channel.port1.onmessage = event => {
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(typeof event.data?.version === 'string' ? event.data.version : '');
+    };
+    worker.postMessage({ type: 'IMPERIUM_GET_VERSION' }, [channel.port2]);
+  });
+}
+function observeRegistration(registration) {
+  updateRegistration = registration;
+  if (observedRegistrations.has(registration)) return;
+  observedRegistrations.add(registration);
+  const check = async () => {
+    const available = Boolean(registration.waiting && navigator.serviceWorker.controller);
+    const version = available ? await readWaitingVersion(registration.waiting) : '';
+    publishUpdateState({ available, version, applying: available ? updateState.applying : false });
+  };
+  check();
+  registration.addEventListener('updatefound', () => {
+    publishUpdateState({ checking: true, error: '' });
+    const installing = registration.installing;
+    installing?.addEventListener('statechange', () => {
+      if (installing.state === 'installed' || installing.state === 'redundant') {
+        publishUpdateState({ checking: false });
+        check();
+      }
+    });
+  });
+}
 export function PwaUpdateNotice() {
-  const [registration, setRegistration] = useState(null);
-  const [available, setAvailable] = useState(false);
-  const [safe, setSafe] = useState(true);
-  const [applying, setApplying] = useState(false);
-  const approvedRef = useRef(false);
   useEffect(() => {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return undefined;
     let active = true;
-    let interval;
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(reg => {
-      if (!active) return;
-      setRegistration(reg);
-      const check = () => {
-        const waiting = Boolean(reg.waiting && navigator.serviceWorker.controller);
-        setAvailable(waiting);
-        const activeField = document.activeElement?.matches?.('input:not([type="submit"]), textarea, select, [contenteditable="true"]');
-        const busy = document.querySelector('.dialog-backdrop, .page-content form') || activeField ||
-          document.querySelector('.workspace-save-status.saving, .workspace-save-status.error, .workspace-save-status.conflict, .workspace-save-status.pending');
-        setSafe(!busy);
-      };
-      check();
-      reg.addEventListener('updatefound', check);
-      interval = window.setInterval(check, 1200);
-      reg.update().catch(() => {});
-    }).catch(() => {});
-    const onController = () => { if (approvedRef.current) window.location.reload(); };
+    if (!updateRegistrationPromise) {
+      updateRegistrationPromise = navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+        .catch(error => { updateRegistrationPromise = null; throw error; });
+    }
+    updateRegistrationPromise.then(registration => { if (active) { observeRegistration(registration); registration.update().catch(() => {}); } }).catch(() => {});
+    const onController = () => { if (updateApproved) { try { localStorage.setItem('imperium-last-safe-update', new Date().toISOString()); } catch {} window.location.reload(); } };
     navigator.serviceWorker.addEventListener('controllerchange', onController);
-    return () => { active = false; clearInterval(interval); navigator.serviceWorker.removeEventListener('controllerchange', onController); };
+    const interval = window.setInterval(() => updateRegistration?.update().catch(() => {}), 6 * 60 * 60 * 1000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      navigator.serviceWorker.removeEventListener('controllerchange', onController);
+    };
   }, []);
-  if (!available) return null;
-  const apply = () => {
-    if (!safe || !registration?.waiting) return;
-    setApplying(true);
-    approvedRef.current = true;
-    registration.waiting.postMessage({ type: 'IMPERIUM_APPLY_UPDATE' });
-  };
-  return <aside className="pwa-update-notice" role="status"><div><span className="eyebrow">IMPERIUM · UPDATE READY</span><strong>A new IMPERIUM version is available.</strong><small>{safe ? 'It will apply only after you choose to update.' : 'Finish and save the current edit before applying the update.'}</small></div><button className="outline-button" type="button" disabled={!safe || applying} onClick={apply}><RefreshCw size={15}/>{applying ? 'Applying…' : 'Update safely'}</button></aside>;
+  return null;
+}
+export function PwaUpdateSettingsPanel({ activeWorkout = false, backupActive = false, pendingOperations = false }) {
+  const state = usePwaUpdateStatus();
+  const blocked = activeWorkout || backupActive || pendingOperations;
+  const [message, setMessage] = useState('');
+  const [lastApplied, setLastApplied] = useState(() => { try { return localStorage.getItem('imperium-last-safe-update') || ''; } catch { return ''; } });
+  async function checkForUpdates() {
+    if (!('serviceWorker' in navigator)) { setMessage('This browser does not support application update checks.'); return; }
+    setMessage('');
+    publishUpdateState({ checking: true, error: '' });
+    try {
+      if (!updateRegistration) {
+        updateRegistration = await (updateRegistrationPromise ||= navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }));
+        observeRegistration(updateRegistration);
+      }
+      await updateRegistration.update();
+      await new Promise(resolve => window.setTimeout(resolve, 120));
+      const available = Boolean(updateRegistration.waiting && navigator.serviceWorker.controller);
+      const version = available ? await readWaitingVersion(updateRegistration.waiting) : '';
+      publishUpdateState({ checking: false, available, version, checkedAt: Date.now(), error: '' });
+      setMessage(available ? 'A verified application update is ready.' : 'No application update is currently available.');
+    } catch (error) {
+      publishUpdateState({ checking: false, error: error?.message || 'The update check could not finish.' });
+    }
+  }
+  async function applyUpdate() {
+    const activeEdit = pageHasUnsafeEdits();
+    if (!canApplyPwaUpdate({ activeEdit, activeWorkout, backupActive, pendingOperations })) {
+      const reason = activeEdit ? 'Close or finish the active edit first.' : backupActive ? 'Wait until backup generation or restore finishes.' : activeWorkout ? 'Finish or pause the active workout first.' : 'Confirm or resolve pending workspace changes first.';
+      publishUpdateState({ error: `The update is paused. ${reason}` });
+      return;
+    }
+    if (!updateRegistration?.waiting) {
+      publishUpdateState({ available: false, error: 'The waiting update is no longer available. Check again.' });
+      return;
+    }
+    updateApproved = true;
+    publishUpdateState({ applying: true, error: '' });
+    updateRegistration.waiting.postMessage({ type: 'IMPERIUM_APPLY_UPDATE' });
+  }
+  return <section className="pwa-update-settings panel" aria-label="Application updates">
+    <div className="pwa-readiness-head"><div><span className="eyebrow">APPLICATION & UPDATES</span><h3>Application updates</h3></div><RefreshCw size={18}/></div>
+    <dl><div><dt>Current version</dt><dd>{BUILD_VERSION}</dd></div>
+      <div><dt>Update status</dt><dd>{state.applying ? 'Applying after your request' : state.available ? 'Update ready' : state.checking ? 'Checking' : 'Current'}</dd></div>
+      {state.available && <div><dt>Available version</dt><dd>{state.version || 'Verified new build'}</dd></div>}
+      {state.checkedAt && <div><dt>Last check</dt><dd>{new Date(state.checkedAt).toLocaleString()}</dd></div>}
+      <div><dt>Last successful update</dt><dd>{lastApplied ? new Date(lastApplied).toLocaleString() : 'Not recorded on this device'}</dd></div>
+    </dl>
+    <div className="pwa-readiness-actions">
+      <button className="outline-button" type="button" disabled={state.checking || state.applying} onClick={checkForUpdates}><RefreshCw size={14}/>{state.checking ? 'Checking…' : 'Check for updates'}</button>
+      {state.available && <button className="gold-button" type="button" disabled={state.applying || blocked} onClick={applyUpdate}><RefreshCw size={14}/>{state.applying ? 'Applying…' : 'Update safely'}</button>}
+    </div>
+    {state.error && <p className="form-error" role="alert">{state.error}</p>}
+    {message && <p className="form-note" role="status">{message}</p>}
+    <p className="form-note">Updates are never applied automatically. An update is blocked while a form has unsaved input, a workout or backup is active, or workspace changes are pending. Updates preserve account data and device storage.</p>
+  </section>;
+}
+export function SaveChangesButton({ onSaveChanges, className = '' }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  async function save() {
+    if (busy || typeof onSaveChanges !== 'function') return;
+    setBusy(true); setError(''); setMessage('Saving changes…');
+    try {
+      const result = await onSaveChanges();
+      if (result?.status === 'conflict') { setError('A newer cloud version needs review. Your changes remain on this device.'); setMessage(''); }
+      else if (result?.status === 'pending') setMessage('Saved on this device — cloud synchronization is pending.');
+      else if (result?.status === 'device') setMessage('Saved on this device.');
+      else setMessage('All changes saved.');
+    } catch (saveError) {
+      setMessage('');
+      setError(saveError?.message || 'Changes could not be confirmed. Retry is available.');
+    } finally { setBusy(false); }
+  }
+  return <div className={'save-changes-control ' + className}>
+    <button type="button" className="gold-button" disabled={busy || !onSaveChanges} onClick={save}><Save size={15}/>{busy ? 'Saving changes…' : 'Save changes'}</button>
+    {(message || error) && <span className={error ? 'form-error' : 'form-note'} role={error ? 'alert' : 'status'}>{error || message}</span>}
+  </div>;
 }
 
 export function PwaReadinessPanel() {

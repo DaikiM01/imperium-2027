@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen, Dumbbell, Pencil, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen, Dumbbell, Pencil, Trash2, Plus, X } from 'lucide-react';
 import { quotes, dayKey, streak, goalProgress, formatMoney } from './data';
 import { PhoenixMark } from './PersonalExperience';
-import { themes } from './personalization';
+import { themes, quickRecordChoices } from './personalization';
 import { dailyHabitSummary, habitQualifies, habitValue, setHabitCompletion, toggleHabitCompletion } from './habitModel';
 import { deviceTimeZone, formatLocalTime } from './personalization';
 import { displayGreeting } from './timeGreeting.js';
@@ -92,6 +92,7 @@ function DailyHabit({ habit, model, today, updateModel }) {
 
 export function CommandDashboard({ model, go, open, personal, updateModel = () => {} }) {
   const [now, setNow] = useState(() => new Date());
+  const [quickRecordOpen, setQuickRecordOpen] = useState(false);
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 1000); return () => window.clearInterval(timer); }, []);
   const greeting = displayGreeting(now, personal?.name || model.name || 'Monarch');
   const today = dayKey(now);
@@ -120,6 +121,25 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
       <div><div className="system-kicker"><span/> {themes[personal?.theme || 'chosen'].name.toUpperCase()} <b>/</b> 01</div><p className="command-greeting" aria-live="polite">{greeting}</p><h1>Command center</h1><p>Your objectives, discipline and financial records at a glance.</p></div>
       <div className="command-date"><span className="live-dot"/> {now.toLocaleDateString('en-US', {weekday:'long', month:'short', day:'numeric'})}</div>
     </div>
+    <section className="quick-record-panel" aria-label="Quick Record">
+      <div className="quick-record-heading"><div><span className="system-kicker"><span/> QUICK RECORD</span><small>Open an existing IMPERIUM form</small></div>
+        <button type="button" className="gold-button" aria-expanded={quickRecordOpen} onClick={() => setQuickRecordOpen(value => !value)}>{quickRecordOpen ? <X size={15}/> : <Plus size={15}/>} {quickRecordOpen ? 'Close' : 'Quick Record'}</button></div>
+      {quickRecordOpen && <div className="quick-record-actions">{(personal?.quickRecordActions || []).map(action => {
+        const labels = Object.fromEntries(quickRecordChoices);
+        const icons = {trade:Activity,habit:Check,workout:Dumbbell,journal:NotebookPen,payout:CircleDollarSign,expense:Landmark,goal:Target};
+        const Icon = icons[action];
+        if (!Icon) return null;
+        return <button type="button" key={action} onClick={() => {
+          setQuickRecordOpen(false);
+          if (action === 'trade') open('trade');
+          else if (action === 'habit') open('habit');
+          else if (action === 'workout') go('The Forge');
+          else if (action === 'journal') open('journal');
+          else if (action === 'goal') open('goal');
+          else go('Trading zone', action);
+        }}><Icon size={17}/><span>{labels[action]}</span><ArrowUpRight size={14}/></button>;
+      })}</div>}
+    </section>
     <div className="command-grid">
       <section className="command-panel objectives-panel">
         <div className="panel-label"><span>01 / OBJECTIVES</span><Crosshair size={17}/></div>

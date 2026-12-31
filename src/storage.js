@@ -2,8 +2,9 @@ import { supabase } from './supabase.js';
 import { stageResearchSnapshot, applyResearchSnapshot, sameStoredJson } from './researchRestore.js';
 import { resolveWorkspaceMerge } from './workspaceMerge.js';
 import { nextWorkspaceOperation } from './offlineQueueModel.js';
-import { reconcileWorkspaceOperation } from './workspaceSyncProtocol.js';
+import { reconcileWorkspaceOperation, sanitizeWorkspaceSyncDiagnostic } from './workspaceSyncProtocol.js';
 import { reconcileResearchOperation } from './researchSyncProtocol.js';
+import { withWorkspaceSyncLock } from './workspaceSyncLock.js';
 
 let activeUserId = null;
 const syncInFlight = new Map();
@@ -177,13 +178,37 @@ async function writeCloudWorkspace(value, userId, expectedUpdatedAt) {
     ? supabase.from('imperium_workspaces').insert(row)
     : supabase.from('imperium_workspaces').update({ workspace: value, updated_at: updatedAt }).eq('user_id', userId).eq('updated_at', expectedUpdatedAt);
   const { data, error } = await query.select('updated_at').maybeSingle();
-  if (error) { if (error.code === '23505') throw new WorkspaceConflictError(); throw error; }
-  if (!data?.updated_at) throw new WorkspaceConflictError();
-  return { updatedAt: data.updated_at };
+  if (error) {
+    if (error.code === '23505') {
+      const conflict = new WorkspaceConflictError();
+      conflict.syncDiagnostic = { reason: 'unique-constraint', code: error.code, status: Number.isInteger(error.status) ? error.status : null };
+      throw conflict;
+    }
+    error.syncDiagnostic = { reason: 'database-error', code: typeof error.code === 'string' ? error.code : null,
+      status: Number.isInteger(error.status) ? error.status : null };
+    throw error;
+  }
+  if (!data?.updated_at) {
+    const conflict = new WorkspaceConflictError();
+    conflict.syncDiagnostic = { reason: 'zero-rows', code: null, status: null };
+    throw conflict;
+  }
+  return { updatedAt: data.updated_at, affectedRows: 1 };
+}
+
+function emitWorkspaceSyncDiagnostic(operation, detail) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (new URLSearchParams(window.location.search).get('syncDebug') !== '1') return;
+    // Deliberately limited to sync phases, exact revision tokens, row-count
+    // outcomes and generic error codes. Never log account IDs or workspace data.
+    console.info('IMPERIUM_SYNC_DIAGNOSTIC ' + JSON.stringify(sanitizeWorkspaceSyncDiagnostic(operation, detail)));
+  } catch { /* diagnostic output must never affect synchronization */ }
 }
 
 async function finishWorkspaceOperation(userId, operation, confirmed) {
   const db = await database();
+  let acknowledgement = { acknowledged: false, disposition: 'missing-operation' };
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['workspace', 'outbox', 'syncMeta'], 'readwrite');
     const outbox = tx.objectStore('outbox');
@@ -193,11 +218,13 @@ async function finishWorkspaceOperation(userId, operation, confirmed) {
       if (!current || current.userId !== userId) return;
       const store = tx.objectStore('workspace');
       if (sameJson(current.value, operation.value)) {
+        acknowledgement = { acknowledged: true, disposition: 'cleared' };
         outbox.delete(operation.operationId);
         store.put({ userId, workspace: confirmed.workspace, serverWorkspace: confirmed.workspace,
           serverRevision: confirmed.updatedAt, pending: false, cachedAt: new Date().toISOString() }, 'snapshot');
         tx.objectStore('syncMeta').put({ key: 'last-confirmed', value: new Date().toISOString() });
       } else {
+        acknowledgement = { acknowledged: true, disposition: 'newer-local-edit-retained' };
         outbox.put({ ...current, baseWorkspace: operation.value, baseServerRevision: confirmed.updatedAt,
           state: 'pending', updatedAt: new Date().toISOString() });
         const cachedRequest = store.get('snapshot');
@@ -206,7 +233,7 @@ async function finishWorkspaceOperation(userId, operation, confirmed) {
           pending: true, cachedAt: new Date().toISOString() }, 'snapshot');
       }
     };
-    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.oncomplete = () => { db.close(); resolve(acknowledgement); };
     tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Could not confirm local synchronization state.')); };
   });
 }
@@ -256,28 +283,66 @@ async function markWorkspaceConflict(userId, operation, remote, mergeResult) {
   });
 }
 
+async function requeueAutomaticallyMergeableConflict(userId, operation) {
+  const merge = operation?.conflict?.merge;
+  if (!merge || merge.conflicts?.length || !Object.hasOwn(merge, 'merged')) return null;
+  const remoteWorkspace = operation.conflict.remoteWorkspace;
+  const remoteRevision = operation.conflict.remoteRevision;
+  let requeued = null;
+  const db = await database();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(['workspace', 'outbox'], 'readwrite');
+    const outbox = tx.objectStore('outbox');
+    const request = outbox.get(operation.operationId);
+    request.onsuccess = () => {
+      const current = request.result;
+      if (!current || current.userId !== userId || current.state !== 'conflict' || current.operationType !== 'workspace') return;
+      requeued = { ...current, baseWorkspace: remoteWorkspace, baseServerRevision: remoteRevision,
+        value: merge.merged, state: 'pending', conflict: null, updatedAt: new Date().toISOString() };
+      outbox.put(requeued);
+      tx.objectStore('workspace').put({ userId, workspace: merge.merged, serverWorkspace: remoteWorkspace,
+        serverRevision: remoteRevision, pending: true, cachedAt: new Date().toISOString() }, 'snapshot');
+    };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Could not safely requeue the mergeable workspace changes.')); };
+  });
+  return requeued;
+}
+
 async function performPendingWorkspaceSync(expectedUserId) {
   const userId = requireUser(expectedUserId);
   const state = await localWorkspaceState(userId);
-  const operation = state.operations.find(item => item.operationType === 'workspace');
-  const workspacePendingCount = state.operations.filter(item => item.operationType === 'workspace' && item.state !== 'conflict').length;
+  let operation = state.operations.find(item => item.operationType === 'workspace');
+  emitWorkspaceSyncDiagnostic(operation, { phase: 'queue-read', operationState: operation?.state || 'none',
+    attemptCount: Number(operation?.attemptCount || 0), baseRevision: operation?.baseServerRevision ?? null,
+    pendingWorkspaceCount: state.operations.filter(item => item.operationType === 'workspace' && item.state !== 'conflict').length });
+  let workspacePendingCount = state.operations.filter(item => item.operationType === 'workspace' && item.state !== 'conflict').length;
   if (!operation) return { status: 'saved', pendingCount: 0, snapshot: state.cached };
-  if (operation.state === 'conflict') return { status: 'conflict', pendingCount: 0, conflict: operation.conflict };
+  if (operation.state === 'conflict') {
+    if (operation.conflict?.merge?.conflicts?.length) return { status: 'conflict', pendingCount: 0, conflict: operation.conflict };
+    operation = await requeueAutomaticallyMergeableConflict(userId, operation);
+    if (!operation) return { status: 'conflict', pendingCount: 0, conflict: state.operations.find(item => item.operationType === 'workspace')?.conflict };
+    workspacePendingCount = 1;
+  }
   const outcome = await reconcileWorkspaceOperation(operation, {
     read: () => readCloudWorkspaceSnapshot(userId),
     write: (value, revision) => writeCloudWorkspace(value, userId, revision),
     rebase: async (next, previous, remote) => Boolean(await rebasePendingWorkspace(userId, previous, remote, next.value)),
     latest: async () => (await localWorkspaceState(userId)).operations.find(item => item.operationId === operation.operationId) || operation,
+    onDiagnostic: detail => emitWorkspaceSyncDiagnostic(operation, detail),
   });
   if (outcome.status === 'saved') {
-    await finishWorkspaceOperation(userId, outcome.operation, outcome.remote);
+    const acknowledgement = await finishWorkspaceOperation(userId, outcome.operation, outcome.remote);
+    emitWorkspaceSyncDiagnostic(outcome.operation, { phase: 'local-acknowledgement', ...acknowledgement });
     return { status: 'saved', pendingCount: 0, snapshot: { ...outcome.remote, source: 'cloud' } };
   }
   if (outcome.status === 'pending') {
     await updatePendingAttempt(userId, outcome.operation.operationId);
+    emitWorkspaceSyncDiagnostic(outcome.operation, { phase: 'local-outbox-retained', state: 'pending', reason: outcome.error?.code || 'retryable' });
     return { status: 'pending', pendingCount: workspacePendingCount, error: outcome.error };
   }
   await markWorkspaceConflict(userId, outcome.operation, outcome.remote, outcome.merge);
+  emitWorkspaceSyncDiagnostic(outcome.operation, { phase: 'local-conflict-recorded', conflictCount: outcome.merge?.conflicts?.length || 0 });
   return { status: 'conflict', pendingCount: 0, conflict: { remoteWorkspace: outcome.remote.workspace,
     remoteRevision: outcome.remote.updatedAt, merge: outcome.merge } };
 }
@@ -285,7 +350,8 @@ export function synchronizePendingWorkspace(expectedUserId) {
   const userId = requireUser(expectedUserId);
   const existing = syncInFlight.get(userId);
   if (existing) return existing;
-  const promise = performPendingWorkspaceSync(userId).finally(() => { if (syncInFlight.get(userId) === promise) syncInFlight.delete(userId); });
+  const promise = withWorkspaceSyncLock(userId, () => performPendingWorkspaceSync(userId))
+    .finally(() => { if (syncInFlight.get(userId) === promise) syncInFlight.delete(userId); });
   syncInFlight.set(userId, promise);
   return promise;
 }

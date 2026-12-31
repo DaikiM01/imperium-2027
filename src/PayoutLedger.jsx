@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronDown, ChevronRight, Pencil, Plus, ReceiptText, Trash2, WalletCards } from 'lucide-react';
 import { dayKey } from './data';
 import { addEventTransactions, deleteLedgerRecord, formatLedgerAmount, getPayoutLedgerAnalytics, normalizePayoutLedger, persistPayoutLedger, renamePayoutFirm, upsertLedgerRecord } from './payoutLedgerModel.js';
@@ -91,7 +91,7 @@ function TransactionRow({ item, kind, onEdit, onDelete }) {
   </article>;
 }
 
-export function PayoutLedger({ value = {}, legacyEvents = [], update, updateLegacyEvents }) {
+export function PayoutLedger({ value = {}, legacyEvents = [], update, updateLegacyEvents, initialAction = '', onQuickActionConsumed }) {
   const [ledger, change] = useLedger(value, legacyEvents, update);
   const analytics = useMemo(() => getPayoutLedgerAnalytics(ledger), [ledger]);
   const [firmName, setFirmName] = useState('');
@@ -101,6 +101,7 @@ export function PayoutLedger({ value = {}, legacyEvents = [], update, updateLega
   const [accountDraft, setAccountDraft] = useState(null);
   const [firmEdit, setFirmEdit] = useState(null);
   const [firmEditError, setFirmEditError] = useState('');
+  useEffect(() => { if (initialAction === 'payout' || initialAction === 'expense') { setForm({ kind: initialAction, firmId: '', quick: true }); onQuickActionConsumed?.(); } }, [initialAction, onQuickActionConsumed]);
   const firms = ledger.firms;
 
   function addFirm(event) {
@@ -169,6 +170,7 @@ export function PayoutLedger({ value = {}, legacyEvents = [], update, updateLega
     <p className="ledger-intro">Payouts and expenses are separate transactions. Totals stay grouped by currency and only received payouts count toward income.</p>
     {analytics.currencies.length ? <div className="ledger-summary-grid">{analytics.currencies.map(item => <article key={item.currency} className="ledger-summary-card"><span>{item.currency} · LIFETIME</span><strong>{formatLedgerAmount(item.totalReceived, item.currency)}</strong><small>{item.payoutCount} received · {formatLedgerAmount(item.pending, item.currency)} pending</small><small>Net after expenses {formatLedgerAmount(item.net, item.currency)}</small></article>)}</div> : <div className="ledger-empty-state"><WalletCards size={19}/><span>No payout or expense totals yet. Add a firm and record transactions when you have them.</span></div>}
     <form className="ledger-firm-create" onSubmit={addFirm}><label>Prop firm<input required maxLength="80" placeholder="Firm name" value={firmName} onChange={event => setFirmName(event.target.value)}/></label><label>Default currency<input aria-label="Firm default currency" required maxLength="3" pattern="[A-Za-z]{3}" value={firmCurrency} onChange={event => setFirmCurrency(event.target.value.toUpperCase())}/></label><button className="outline-button" type="submit"><Plus size={14}/> Add firm</button></form>
+    {form?.quick && <LedgerForm key={form.kind + '-quick'} kind={form.kind} firms={firms} accounts={ledger.accounts} initial={null} onCancel={() => setForm(null)} onSave={record => saveRecord(form.kind, record)}/>}
 
     <div className="payout-firm-list">{firms.map(firm => {
       const rows = rowsForFirm(firm);

@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AuthGate } from './AuthGate.jsx';
 import { createRoot } from 'react-dom/client';
-import { Menu, Settings, ChevronRight, X, Search, SlidersHorizontal } from 'lucide-react';
+import { Menu, Settings, ChevronRight, X, Search, SlidersHorizontal, Compass } from 'lucide-react';
 import { initialHabits, quotes, dayKey } from './data';
 import { createDefaultPersonalCode } from './philosophyModel.js';
 import { createDefaultFinancialTrackers, createDefaultGoals, createDefaultPillars, moveGoal, movePillar, moveUnassignedGoal, normalizeObjectiveWorkspace, removeFinancialTracker, removeGoal, removePillar, upsertFinancialTracker, upsertGoal, upsertPillar } from './objectiveModel.js';
@@ -41,7 +41,7 @@ import { normalizePersonalization, themes } from './personalization';
 import { AUDI_ALTERNATE_IMAGE, createDefaultFeaturedReward, createDefaultInspirations, deleteInspiration, moveBoardItem, normalizeFeaturedReward, normalizeInspirations, upsertInspiration } from './visionBoardModel.js';
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
 import { RecoveryBoundary } from './RecoveryBoundary.jsx';
-import { PwaReadinessPanel, PwaUpdateNotice } from './PwaFoundation.jsx';
+import { PwaReadinessPanel, PwaUpdateNotice, PwaUpdateSettingsPanel, SaveChangesButton, usePwaUpdateStatus } from './PwaFoundation.jsx';
 import { SyncManagement } from './SyncManagement.jsx';
 import './styles.css';
 import './layout.css';
@@ -72,7 +72,8 @@ function initialWorkspace() {
   };
 }
 function TradingZone({ model, open, go, initialTab, research, setResearch, researchStatus, onSection, updateTrading, updateWorkspace, onImportTrades, academyChapterJump, onOpenAcademyChapter }) {
-  const [tab, setTab] = useState(initialTab === 'lab' || initialTab === 'academy' ? 'lab' : 'journal');
+  const quickActionConsumed = useRef(false);
+  const [tab, setTab] = useState(['lab','academy'].includes(initialTab) ? 'lab' : ['planner','payout','expense'].includes(initialTab) ? 'planner' : initialTab === 'performance' ? 'performance' : 'journal');
   const academy = research.find(record => record.kind === 'academy')?.data || {};
   return <>
     <TradingConsole trades={model.trades}/>
@@ -83,7 +84,7 @@ function TradingZone({ model, open, go, initialTab, research, setResearch, resea
       <button className={tab === 'planner' ? 'active-filter' : ''} onClick={() => { setTab('planner'); onSection('Trading zone'); }}>Planner & accounts</button>
     </div>
     {tab === 'performance' ? <PerformanceExplorer trades={model.trades} settings={model.tradingPerformance} update={fn => updateTrading('tradingPerformance',fn)} updateTrades={fn => updateWorkspace(current => ({ ...current, trades: fn(current.trades || []) }))} updatePlanner={fn => updateTrading('tradingPlanner',fn)} go={go} open={open} planner={model.tradingPlanner} research={research} academyStrategies={academy.strategies || []} onImportTrades={onImportTrades}/> :
-      tab === 'planner' ? <TradingPlanner value={model.tradingPlanner} update={fn => updateTrading('tradingPlanner',fn)} legacyEvents={model.tradingPerformance?.propEvents} updateLegacyEvents={fn => updateTrading('tradingPerformance', current => ({ ...current, propEvents: fn(current.propEvents || []) }))}/> :
+      tab === 'planner' ? <TradingPlanner value={model.tradingPlanner} update={fn => updateTrading('tradingPlanner',fn)} legacyEvents={model.tradingPerformance?.propEvents} updateLegacyEvents={fn => updateTrading('tradingPerformance', current => ({ ...current, propEvents: fn(current.propEvents || []) }))} initialAction={!quickActionConsumed.current && ['payout','expense'].includes(initialTab) ? initialTab : ''} onQuickActionConsumed={() => { quickActionConsumed.current = true; }}/> :
       tab === 'journal' ? <TradingJournal model={model} open={open} onImportTrades={onImportTrades} onDeleteTrade={id => updateWorkspace(current => ({ ...current, trades: (current.trades || []).filter(trade => trade.id !== id) }))} research={research} academy={academy} onOpenAcademyChapter={onOpenAcademyChapter}/> :
       researchStatus === 'ready' ? <AcademyErrorBoundary label="The research workspace" fallback={() => <section className="academy-render-error panel" role="alert"><span className="eyebrow">RESEARCH WORKSPACE</span><strong>The research workspace could not be opened.</strong><p>Your saved Academy content and research have not been changed.</p><button type="button" className="outline-button" onClick={() => { setTab('journal'); onSection('Trading journal'); }}>Return to the trading journal</button></section>}><Suspense fallback={<p className="empty-state">Opening research ledger…</p>}>
         <ResearchLab records={research} setRecords={setResearch} trades={model.trades} go={go} open={open} initialTab={initialTab === 'academy' ? 'Academy' : 'Foundation'} initialChapterId={academyChapterJump}/>
@@ -123,6 +124,7 @@ function SharedMusicCatalogSync({ ready, userId, audio, persistAudio }) {
   return null;
 }
 function App({ onSignOut, userId }) {
+  const pwaUpdate = usePwaUpdateStatus();
   const [model, setModel] = useState(initialWorkspace);
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState('');
@@ -469,6 +471,20 @@ function App({ onSignOut, userId }) {
     setModel(next);
     return enqueueWorkspaceSave(next);
   }
+  async function saveWorkspaceChanges() {
+    if (!ready) throw new Error('Wait for the authenticated workspace to finish loading.');
+    if (getStorageUser() !== ownerIdRef.current) throw new Error('The authenticated account changed. Reopen this workspace before saving.');
+    const snapshot = modelRef.current;
+    let result = await enqueueWorkspaceSave(snapshot);
+    if (result.status === 'pending' && navigator.onLine !== false) {
+      result = await synchronizePendingWorkspace(ownerIdRef.current);
+    }
+    setSaveStatus(result.status === 'conflict' ? 'conflict' : result.status === 'pending' ? 'pending' : 'saved');
+    if (result.status === 'conflict') setSaveError('A newer cloud revision was detected. Both versions remain available for review.');
+    else if (result.status === 'pending') setSaveError('The device copy is saved. Cloud synchronization remains pending.');
+    else setSaveError('');
+    return result;
+  }
   function retryWorkspaceSave() {
     if (saveStatus === 'conflict') { setBackupOpen(true); return; }
     enqueueWorkspaceSave(modelRef.current, true).catch(() => {});
@@ -529,7 +545,7 @@ function App({ onSignOut, userId }) {
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}>
     <AutomaticAudioSync config={model.audio} persistAudio={persistAudio} ready={ready}/>
     <SharedMusicCatalogSync ready={ready} userId={ownerIdRef.current} audio={model.audio} persistAudio={persistAudio}/>
-    <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
+    <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
     <CommandRail items={navGroups} page={page} go={go} open={open} name={model.name} theme={personal.theme}/>
     <main className="main">
       <header className="persistent-header">
@@ -539,7 +555,7 @@ function App({ onSignOut, userId }) {
         <button className="command-trigger" aria-label="Open command bar" onClick={() => setCommandOpen(true)}><Search size={16}/><span>Command bar</span><kbd>⌘ K</kbd></button>
         <div className="today"><span className="live-dot"/> {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}</div>
         <button className="small-icon" aria-label="Personalization" onClick={() => go('Personalization')}><SlidersHorizontal size={18}/></button>
-        <button className="small-icon" aria-label="Workspace settings" onClick={() => open('settings')}><Settings size={18}/></button>
+        <button className="small-icon workspace-settings-trigger" aria-label={pwaUpdate.available ? "Workspace settings — application update available" : "Workspace settings"} onClick={() => open('settings')}><Settings size={18}/>{pwaUpdate.available && <i className="settings-update-dot" aria-label="Application update available"/>}</button>
       </div>
       {ready && saveStatus !== 'loading' && <div className={'workspace-save-status ' + saveStatus} aria-live="polite">
         <span className="workspace-save-dot" aria-hidden="true"/>
@@ -553,7 +569,7 @@ function App({ onSignOut, userId }) {
       {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
       {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <RecoveryBoundary key={page} label={page === 'Atmosphere' ? 'Atmosphere and playlists' : page} onNavigate={() => { setMore(false); go('Overview'); }}><div className="page-content page-enter">
         {page === 'Home' && <PersonalHome prefs={personal} model={model} go={go}/>}
-        {page === 'Personalization' && <PersonalizationView prefs={personal} update={updatePersonal} reduced={reduced}/>}
+        {page === 'Personalization' && <PersonalizationView prefs={personal} update={updatePersonal} reduced={reduced} onSaveChanges={saveWorkspaceChanges}/>}
         {page === 'Overview' && <CommandDashboard {...content} personal={personal}/>}
         {page === 'Goal pillars' && <GoalsView {...content} selected={selected} setSelected={setSelected}/>}
         {page === 'Habits' && <HabitsView {...content}/>}
@@ -571,7 +587,7 @@ function App({ onSignOut, userId }) {
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}
         {page === 'Nocturne' && <Nocturne config={model.audio} update={updateAudio} player={player} theme={personal.theme}
           identity={personal.theme === 'phoenix' ? 'The Phoenix' : 'The Chosen One'} standalone onOpenPlaylists={() => go('Atmosphere','playlists')}/>}
-        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'playlists' ? 'Playlists' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal}
+        {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'playlists' ? 'Playlists' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal} onSaveChanges={saveWorkspaceChanges}
           onOpenNocturne={() => go('Nocturne')}/>}
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
           <button key={label} onClick={() => go(label)}><Icon size={18}/>{label}<ChevronRight size={15}/></button>)}
@@ -579,14 +595,13 @@ function App({ onSignOut, userId }) {
       </div></RecoveryBoundary>}
     </main>
     <nav className="mobile-nav" aria-label="Mobile navigation">
-      {[
-        ['Overview', navGroups[0][1], 'Home'],
-        [navGroups[2][0], navGroups[2][1], 'Habits'],
-        [navGroups[4][0], navGroups[4][1], 'Trading'],
-        [navGroups[5][0], navGroups[5][1], 'Journal'],
-      ].map(([target, Icon, label]) => <button key={label} className={page === target ? 'selected' : ''} onClick={() => go(target)}>
-        <Icon size={19}/><span>{label}</span></button>)}
-      <button className={more || !['Home', 'Overview', 'Habits', 'Trading zone', 'Personal journal'].includes(page) ? 'selected' : ''} onClick={() => setMore(!more)} aria-expanded={more}><Menu size={19}/><span>More</span></button>
+      <button className={page === 'Overview' || page === 'Home' ? 'selected' : ''} onClick={() => go('Overview')}><Compass size={19}/><span>Home</span></button>
+      {personal.mobileNav.map(destination => {
+        const [target, Icon] = navGroups.find(([label]) => label === destination) || navGroups[2];
+        const short = { 'The Forge':'Forge', 'Trading zone':'Trading', 'Personal journal':'Journal', 'Goal pillars':'Goals', 'Infinite Sequence':'369', 'The Mind of Tesla':'Tesla' }[target] || target;
+        return <button key={target} className={page === target ? 'selected' : ''} onClick={() => go(target)}><Icon size={19}/><span>{short}</span></button>;
+      })}
+      <button className={more || !['Home','Overview',...personal.mobileNav].includes(page) ? 'selected' : ''} onClick={() => setMore(!more)} aria-expanded={more}><Menu size={19}/><span>More</span></button>
     </nav>
     {more && <div className="more-sheet"><div className="dialog-heading"><h2>Workspace</h2><button className="small-icon" onClick={() => setMore(false)} aria-label="Close menu"><X size={18}/></button></div>
       <button className="nav-item" onClick={() => go('Overview')}>Dashboard</button>
@@ -597,7 +612,7 @@ function App({ onSignOut, userId }) {
       onEnter={(music, selection) => finishEntry(true, music, selection)} onSkip={() => finishEntry(false)}/>}
     <NightDisplay config={model.audio} player={player} theme={personal.theme} name={model.name}
       onExitDisplay={() => updateAudio(current => ({ ...current, nocturne: { ...current.nocturne, display: 'none' } }))}/>
-    {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} className={type === 'trade' ? 'trade-editor' : ''} onClose={() => setEditor(null)} onSave={save}
+    {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} className={type === 'trade' ? 'trade-editor' : type === 'settings' ? 'settings-editor' : ''} saveLabel={type === 'settings' ? 'Save changes' : 'Save'} onClose={() => setEditor(null)} onSave={save}
       onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration','goal','financial'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
       {pictureProps => <>
       {type === 'goal' && <>
@@ -658,6 +673,7 @@ function App({ onSignOut, userId }) {
               modelRef.current = next; skipInitialSave.current = true; setModel(next);
             }
           }}/>
+          <PwaUpdateSettingsPanel backupActive={backupOpen} activeWorkout={Boolean(model.forge?.activeSession)} pendingOperations={['saving','error','conflict','pending','device'].includes(saveStatus)}/><SaveChangesButton onSaveChanges={saveWorkspaceChanges}/>
           <PwaReadinessPanel/>
         </>}
         {type === 'habit' && <Field label="Habit name" name="label" required maxLength={80}/>}

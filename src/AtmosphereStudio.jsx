@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Play, Pause, Square, SkipForward, SkipBack, Volume2, VolumeX, ChevronUp, ChevronDown, Plus, Mic, Radio, Trash2, X, Heart, Pencil, Check, Shuffle, Repeat2, ListPlus, Moon } from 'lucide-react';
-import { atmosphereProfiles, audioSections, createPlaylist, deletePlaylist, greetings, movePlaylist as movePlaylistOrder, movePlaylistTrack, moveStewardRecording, upsertStewardRecording, deleteStewardRecording, playlistForSection, renamePlaylist, setPlaylistTrack } from './audioModel';
+import { atmosphereProfiles, audioSections, createPlaylist, deletePlaylist, duplicatePlaylist, greetings, movePlaylist as movePlaylistOrder, movePlaylistTrack, moveStewardRecording, upsertStewardRecording, deleteStewardRecording, playlistForSection, renamePlaylist, setPlaylistTrack, updatePlaylistMetadata } from './audioModel';
 import { newId } from './Editor';
 import { PageTitle, SectionHeading } from './Views';
 import { MusicBank, Waveform } from './MusicBank';
 import { Laurel } from './ImperialArt';
-import { deleteAudioFile, getAudioFile, getAudioFiles, getStorageUser, putAudioFile } from './storage';
+import { deleteAudioFile, getAudioFile, getAudioFiles, getStorageUser, putAudioFile, readPicture } from './storage';
 import { AudioImportFlow } from './AudioImportFlow.jsx';
 import { privateAudioSyncEnabled, removePrivateAudio, uploadPrivateAudio } from './privateAudioStorage';
 import { AudioSyncPanel } from './AudioSyncPanel';
 import { formatAudioTime } from './audioQueue';
+import { SaveChangesButton } from './PwaFoundation.jsx';
 
 function Toggle({ label, checked, onChange }) {
   return <label className="studio-toggle"><span>{label}</span><input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)}/></label>;
@@ -204,11 +205,16 @@ function VoiceCollection({ profile, voice, update, persistAudio, player, muted =
   </section>;
 }
 
-export function AtmosphereStudio({ config, update, persistAudio, player, personal = {}, onOpenNocturne, initialTab = 'Profiles' }) {
+export function AtmosphereStudio({ config, update, persistAudio, player, personal = {}, onOpenNocturne, onSaveChanges, initialTab = 'Profiles' }) {
   const [tab, setTab] = useState(initialTab);
   const [selected, setSelected] = useState(config.playlists[0]?.id || '');
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
+  const [search, setSearch] = useState('');
+  const [previewingTrack, setPreviewingTrack] = useState('');
+  const previousPlayback = useRef(null);
+  const [profileEditing, setProfileEditing] = useState('');
+  const [profileDraft, setProfileDraft] = useState(null);
   const [voices, setVoices] = useState([]);
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
@@ -233,13 +239,40 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
   }
   function removePlaylist() {
     if (!list) return;
-    if (config.playlists.length <= 1) { setMessage('Keep at least one playlist in your sound bank.'); return; }
     if (!window.confirm(`Delete “${list.name}”? Tracks remain in your music bank.`)) return;
     const fallbackId = config.playlists.find(item => item.id !== selected)?.id || '';
     update(c => deletePlaylist(c, selected));
     setSelected(fallbackId); setMessage('Playlist deleted. Its tracks remain in the music bank.');
   }
+  async function choosePlaylistCover(event) {
+    const file = event.target.files?.[0]; event.target.value = '';
+    if (!file || !list) return;
+    try { const cover = await readPicture(file); update(c => updatePlaylistMetadata(c, selected, { cover })); setMessage('Playlist cover saved to this account.'); }
+    catch (error) { setMessage(error?.message || 'The playlist cover could not be read.'); }
+  }
+  async function previewPlaylistTrack(track) {
+    if (player.nightActive) { setMessage('Track previews are paused during a Nocturne session.'); return; }
+    if (track.hasFile === false) { setMessage('This catalog entry has no uploaded audio to preview.'); return; }
+    if (!previousPlayback.current) previousPlayback.current = { track: player.track, playlist: player.playlist, currentTime: player.currentTime, playing: player.playing };
+    setPreviewingTrack(track.id); setMessage('');
+    await player.play('single:' + track.id, track.id, true, { disableCrossfade: true });
+  }
+  async function returnFromPlaylistPreview() {
+    const previous = previousPlayback.current;
+    previousPlayback.current = null; setPreviewingTrack('');
+    if (!previous?.track) { player.pause(); return; }
+    await player.play(previous.playlist || 'single:' + previous.track, previous.track, true, { disableCrossfade: true });
+    if (previous.currentTime > 0) window.setTimeout(() => player.seek?.(previous.currentTime), 0);
+    if (!previous.playing) player.pause();
+  }
+  async function saveProfileCover(event) {
+    const file = event.target.files?.[0]; event.target.value = '';
+    if (!file) return;
+    try { const cover = await readPicture(file); setProfileDraft(current => ({ ...current, cover })); }
+    catch (error) { setMessage(error?.message || 'The profile image could not be read.'); }
+  }
   const playlistSelect = (value, onChange) => <select value={value} onChange={e => onChange(e.target.value)}>
+    {!config.playlists.length && <option value="">No playlists yet</option>}
     {config.playlists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>;
   const trackSelect = (value, onChange) => <select value={value} onChange={e => onChange(e.target.value)}>
     <option value="">No sound selected</option>{config.tracks.filter(t => t.hasFile !== false).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select>;
@@ -251,32 +284,60 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
       <button key={t} className={tab === t ? 'active-filter' : ''} onClick={() => { setTab(t); setMessage(''); }}>{t}</button>)}</div>
     <div className="section-enter" key={tab}>
     {message && <p className="source-note" role="status">{message}</p>}
-    {tab === 'Profiles' && <div className="studio-grid">{atmosphereProfiles.map(p => <article className="studio-card" key={p.id}>
-      <div className="eyebrow"><Radio size={15}/> ATMOSPHERE PROFILE</div><h2>{p.name}</h2><p>{p.description}</p>
-      <label>Profile playlist{playlistSelect(config.profilePlaylists[p.id], id => update(c => ({ ...c, profilePlaylists: { ...c.profilePlaylists, [p.id]: id } })))}</label>
-      {p.id === 'inner' && <p className="source-note">Personal and trading journals have separate section playlists in Automation.</p>}
-      <button className="outline-button" onClick={() => player.play(config.profilePlaylists[p.id], null, true)}><Play size={15}/> Play profile</button>
-    </article>)}</div>}
+    {tab === 'Profiles' && <div className="studio-grid">{atmosphereProfiles.map(p => {
+      const profile = { ...p, ...(config.profileOverrides?.[p.id] || {}) };
+      return <article className="studio-card atmosphere-profile-card" key={p.id}>
+        <div className="eyebrow"><Radio size={15}/> ATMOSPHERE PROFILE</div>
+        {profile.cover && <img className="atmosphere-profile-cover" src={profile.cover} alt={profile.name + ' profile artwork'}/>}
+        <h2>{profile.name}</h2><p>{profile.description}</p>
+        <label>Profile playlist{playlistSelect(config.profilePlaylists[p.id], id => update(c => ({ ...c, profilePlaylists: { ...c.profilePlaylists, [p.id]: id } })))}</label>
+        {p.id === 'inner' && <p className="source-note">Personal and trading journals have separate section playlists in Automation.</p>}
+        <div className="playlist-order-actions"><button type="button" className="outline-button" onClick={() => player.play(config.profilePlaylists[p.id], null, true)}><Play size={15}/> Play profile</button>
+          <button type="button" className="outline-button" onClick={() => { setProfileEditing(p.id); setProfileDraft({ name: profile.name, description: profile.description, cover: profile.cover || '' }); }}>Edit profile</button></div>
+        {profileEditing === p.id && profileDraft && <div className="atmosphere-profile-editor">
+          <label>Profile name<input value={profileDraft.name} maxLength={100} onChange={event => setProfileDraft(current => ({ ...current, name: event.target.value }))}/></label>
+          <label>Profile description<textarea rows="3" maxLength={1200} value={profileDraft.description} onChange={event => setProfileDraft(current => ({ ...current, description: event.target.value }))}/></label>
+          <label className="outline-button profile-cover-upload">{profileDraft.cover ? 'Replace profile image' : 'Upload profile image'}<input type="file" accept="image/*" onChange={saveProfileCover}/></label>
+          {profileDraft.cover && <button type="button" className="text-link" onClick={() => setProfileDraft(current => ({ ...current, cover: '' }))}>Remove profile image</button>}
+          <div className="playlist-order-actions"><button type="button" className="gold-button" disabled={!profileDraft.name.trim()} onClick={() => { update(c => ({ ...c, profileOverrides: { ...(c.profileOverrides || {}), [p.id]: { name: profileDraft.name.trim(), description: profileDraft.description, cover: profileDraft.cover } } })); setProfileEditing(''); setProfileDraft(null); }}>Save profile</button>
+            <button type="button" className="outline-button" onClick={() => { setProfileEditing(''); setProfileDraft(null); }}>Cancel</button></div>
+        </div>}
+      </article>;
+    })}</div>}
     {tab === 'Music bank' && <MusicBank config={config} update={update} persistAudio={persistAudio} player={player}/>}
     {tab === 'Playlists' && <section className="studio-card">
       <SectionHeading eyebrow="CURATE AUDIO" title="Playlists"/>
       <form className="studio-inline" onSubmit={addPlaylist}><input aria-label="New playlist name" placeholder="New playlist name" value={name} onChange={e => setName(e.target.value)} required/>
         <button className="outline-button"><Plus size={15}/> Create</button></form>
       <label>Choose playlist{playlistSelect(selected, setSelected)}</label>
-      {list && <><label>Playlist name<input value={list.name} onChange={e => update(c => renamePlaylist(c, list.id, e.target.value))}/></label>
+      {!!config.playlists.length && <div className="playlist-overview-grid">{config.playlists.map(playlist => <button type="button" key={playlist.id} className={selected === playlist.id ? 'selected' : ''} onClick={() => setSelected(playlist.id)}>
+        {playlist.cover && <img src={playlist.cover} alt=""/>}<span><strong>{playlist.name}</strong><small>{playlist.trackIds?.length || 0} tracks</small></span>
+      </button>)}</div>}
+      {list && <>{list.cover && <img className="playlist-cover-preview" src={list.cover} alt={list.name + ' cover'}/>}
+        <label>Playlist name<input maxLength="120" value={list.name} onChange={e => update(c => renamePlaylist(c, list.id, e.target.value))}/></label>
+        <label>Description<textarea rows="2" maxLength="1200" value={list.description || ''} onChange={e => update(c => updatePlaylistMetadata(c, list.id, { description: e.target.value }))}/></label>
+        <div className="playlist-cover-actions"><label className="outline-button">{list.cover ? 'Replace cover' : 'Upload cover'}<input type="file" accept="image/*" onChange={choosePlaylistCover}/></label>
+          {list.cover && <button type="button" className="text-link" onClick={() => update(c => updatePlaylistMetadata(c, list.id, { cover: '' }))}>Remove cover</button>}</div>
         <div className="playlist-order-actions"><button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === 0} onClick={() => movePlaylist(-1)}><ChevronUp size={15}/> Move playlist up</button>
-          <button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === config.playlists.length - 1} onClick={() => movePlaylist(1)}><ChevronDown size={15}/> Move playlist down</button></div>
-        <p className="source-note">Select tracks from your sound bank. Playback follows the order shown.</p>
-        {config.tracks.map(t => <Toggle key={t.id} label={t.name} checked={playlistTrackIds.includes(t.id)}
-          onChange={checked => update(c => setPlaylistTrack(c, selected, t.id, checked))}/>)}
+          <button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === config.playlists.length - 1} onClick={() => movePlaylist(1)}><ChevronDown size={15}/> Move playlist down</button>
+          <button type="button" className="outline-button" onClick={() => { const id = newId(); update(c => duplicatePlaylist(c, selected, id)); setSelected(id); setMessage('Playlist copied. Shared and private audio files were not duplicated.'); }}><Plus size={15}/> Duplicate playlist</button></div>
+        <div className="playlist-picker-heading"><p className="source-note">Select tracks from your sound bank. Playback follows the order shown. Previews use Sound Command and do not add a song to this playlist.</p>
+          {previousPlayback.current && <button type="button" className="text-link" onClick={returnFromPlaylistPreview}>Return to previous playback</button>}</div>
+        <label className="playlist-search">Search tracks<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Title or artist"/></label>
+        <div className="playlist-available-tracks">{config.tracks.filter(track => !search.trim() || [track.name,track.artist].join(' ').toLowerCase().includes(search.trim().toLowerCase())).map(track => <article key={track.id} className="playlist-available-track">
+          <label className="studio-toggle"><span><strong>{track.name}</strong><small>{track.artist || 'Artist not entered'}{Number.isFinite(Number(track.duration)) && Number(track.duration) > 0 ? ' · ' + formatAudioTime(Number(track.duration)) : ''}</small></span>
+            <input type="checkbox" checked={playlistTrackIds.includes(track.id)} onChange={event => update(c => setPlaylistTrack(c, selected, track.id, event.target.checked))}/></label>
+          <button type="button" className="icon-control" disabled={track.hasFile === false} aria-label={(previewingTrack === track.id && player.playing ? 'Pause preview of ' : 'Preview ') + track.name}
+            onClick={() => previewingTrack === track.id && player.playing ? player.pause() : previewPlaylistTrack(track)}>{previewingTrack === track.id && player.playing ? <Pause size={14}/> : <Play size={14}/>}</button>
+        </article>)}</div>
         <ol className="track-order">{playlistTrackIds.map((id, i) => {
           const track = config.tracks.find(item => item.id === id);
           return <li key={id}><span>{track?.name || `Unavailable track · ${id}`}</span>
-            {track ? <><div className="playlist-track-actions"><button type="button" className="icon-control" aria-label={`Play ${track.name} now`} onClick={() => player.playNow?.(id)}><Play size={14}/></button><button type="button" className="icon-control" aria-label={`Play ${track.name} next`} onClick={() => player.playNext?.(id)}><SkipForward size={14}/></button><button type="button" className="icon-control" aria-label={`Add ${track.name} to queue`} onClick={() => player.addToQueue?.(id)}><ListPlus size={14}/></button><button type="button" className="icon-control" aria-label={`Repeat ${track.name}`} onClick={() => player.repeatTrack?.(id)}><Repeat2 size={14}/></button></div><button type="button" className="icon-control" disabled={!i} aria-label={`Move ${track.name} up`} onClick={() => update(c => movePlaylistTrack(c, selected, id, -1))}><ChevronUp size={15}/></button><button type="button" className="icon-control" disabled={i === playlistTrackIds.length - 1} aria-label={`Move ${track.name} down`} onClick={() => update(c => movePlaylistTrack(c, selected, id, 1))}><ChevronDown size={15}/></button></> : <button type="button" className="icon-control" aria-label="Remove unavailable track from playlist" onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={14}/></button>}
+            {track ? <><div className="playlist-track-actions"><button type="button" className="icon-control" aria-label={`Play ${track.name} now`} onClick={() => { previousPlayback.current = null; setPreviewingTrack(''); player.playNow?.(id); }}><Play size={14}/></button><button type="button" className="icon-control" aria-label={`Play ${track.name} next`} onClick={() => player.playNext?.(id)}><SkipForward size={14}/></button><button type="button" className="icon-control" aria-label={`Add ${track.name} to queue`} onClick={() => player.addToQueue?.(id)}><ListPlus size={14}/></button><button type="button" className="icon-control" aria-label={`Repeat ${track.name}`} onClick={() => player.repeatTrack?.(id)}><Repeat2 size={14}/></button></div><button type="button" className="icon-control" disabled={!i} aria-label={`Move ${track.name} up`} onClick={() => update(c => movePlaylistTrack(c, selected, id, -1))}><ChevronUp size={15}/></button><button type="button" className="icon-control" disabled={i === playlistTrackIds.length - 1} aria-label={`Move ${track.name} down`} onClick={() => update(c => movePlaylistTrack(c, selected, id, 1))}><ChevronDown size={15}/></button></> : <button type="button" className="icon-control" aria-label="Remove unavailable track from playlist" onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={14}/></button>}
           </li>;
         })}</ol>
         {!playlistTrackIds.length && <p className="empty-state">This playlist is empty. Choose tracks above to build it.</p>}
-        <div className="playlist-order-actions"><button type="button" className="outline-button" onClick={() => player.play(list.id, null, true)}><Play size={15}/> Play playlist</button><button type="button" className="danger-button" onClick={removePlaylist}><Trash2 size={15}/> Delete playlist</button></div></>}
+        <div className="playlist-order-actions"><button type="button" className="outline-button" onClick={() => { previousPlayback.current = null; setPreviewingTrack(''); player.play(list.id, null, true); }}><Play size={15}/> Play playlist</button><button type="button" className="danger-button" onClick={removePlaylist}><Trash2 size={15}/> Delete playlist</button></div></>}
     </section>}
     {tab === 'Automation' && <div className="studio-grid">
       <section className="studio-card"><h2>Playback settings</h2>
@@ -335,6 +396,7 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
       {player.notice && <p role="status">{player.notice}</p>}
     </section>}
     </div>
+    {onSaveChanges && <SaveChangesButton onSaveChanges={onSaveChanges}/> }
   </>;
 }
 
