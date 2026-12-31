@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectCloudAudioReferences, workspaceBackup } from '../src/backupFormat.js';
+import { collectCloudAudioReferences, collectPrivateCloudAudioReferences, collectSharedAudioReferences, workspaceBackup } from '../src/backupFormat.js';
 
 test('workspace audio backup inventory includes cloud-only music, voice and future categories without duplicate IDs', () => {
   const workspace = { audio: {
@@ -15,6 +15,15 @@ test('workspace audio backup inventory includes cloud-only music, voice and futu
   assert.deepEqual(refs.map(item => item.id).sort(), ['effect-1', 'music-1', 'voice-1']);
   assert.ok(refs.some(item => item.category === 'achievement'));
   assert.equal(workspaceBackup(workspace, [], [], 'account-uuid').ownerId, 'account-uuid');
+});
+
+test('personal backup separates shared Music Cloud references from owner-only audio references', () => {
+  const workspace = { audio: { tracks: [
+    { id: 'personal-1', storagePath: 'owner/audio/personal.mp3', cloudSyncedAt: 'now', name: 'Private voice' },
+    { id: 'shared-1', sharedTrackId: 'catalog-1', sharedStoragePath: 'library/ab/hash', sharedContentHash: 'a'.repeat(64), name: 'Shared song' },
+  ] } };
+  assert.deepEqual(collectPrivateCloudAudioReferences(workspace).map(item => item.id), ['personal-1']);
+  assert.deepEqual(collectSharedAudioReferences(workspace).map(item => item.sharedTrackId), ['catalog-1']);
 });
 
 test('audio backup keeps both legacy private and shared cloud references for a consolidated track', () => {

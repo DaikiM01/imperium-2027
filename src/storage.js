@@ -92,19 +92,26 @@ export async function writeWorkspace(value, { userId: expectedUserId, expectedUp
 export async function restoreWorkspace(workspace, records, audioFiles = [], { userId: expectedUserId, expectedUpdatedAt } = {}) {
   const userId = requireUser(expectedUserId);
   const revision = await writeWorkspace(workspace, { userId, expectedUpdatedAt });
+  await verifyStorageSession(userId);
   const { error: deleteError } = await supabase.from('imperium_research').delete().eq('user_id', userId);
   if (deleteError) throw deleteError;
   if (records.length) {
+    await verifyStorageSession(userId);
     const { error } = await supabase.from('imperium_research').insert(records.map(record => ({ user_id: userId, record_id: record.id, record })));
     if (error) throw error;
   }
   const db = await database();
+  try { await verifyStorageSession(userId); }
+  catch (error) { db.close(); throw error; }
   await new Promise((resolve, reject) => {
     const tx = db.transaction('audio', 'readwrite');
-    const store = tx.objectStore('audio'); store.clear(); audioFiles.forEach(file => store.put(file));
+    // Merge backup originals by stable ID. An emergency or partial backup must
+    // never clear unrelated device-local audio that was not included in it.
+    const store = tx.objectStore('audio'); audioFiles.forEach(file => store.put(file));
     tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error || new Error('Audio restore failed.'));
   });
   db.close();
+  await verifyStorageSession(userId);
   return revision;
 }
 export function legacyData() {

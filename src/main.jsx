@@ -41,6 +41,7 @@ import { normalizePersonalization, themes } from './personalization';
 import { AUDI_ALTERNATE_IMAGE, createDefaultFeaturedReward, createDefaultInspirations, deleteInspiration, moveBoardItem, normalizeFeaturedReward, normalizeInspirations, upsertInspiration } from './visionBoardModel.js';
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
 import { RecoveryBoundary } from './RecoveryBoundary.jsx';
+import { PwaReadinessPanel, PwaUpdateNotice } from './PwaFoundation.jsx';
 import './styles.css';
 import './layout.css';
 import './imperium.css';
@@ -566,6 +567,7 @@ function App({ onSignOut, userId }) {
           <button type="button" className="outline-button" disabled={!ready || researchStatus !== 'ready'} onClick={() => {
             setEditor(null); setBackupOpen(true);
           }}>Workspace backup and restore</button>
+          <PwaReadinessPanel/>
         </>}
         {type === 'habit' && <Field label="Habit name" name="label" required maxLength={80}/>}
         {type === 'journal' && <>
@@ -632,4 +634,4 @@ function App({ onSignOut, userId }) {
     {backupOpen && <WorkspaceBackup model={model} records={research} onClose={() => setBackupOpen(false)} onRestore={restoreBackup}/>}
   </div>;
 }
-createRoot(document.getElementById('root')).render(<RecoveryBoundary label="IMPERIUM workspace" navigationLabel="Reload workspace" onNavigate={() => window.location.assign(window.location.pathname)}><AuthGate><App/></AuthGate></RecoveryBoundary>);
+createRoot(document.getElementById('root')).render(<><PwaUpdateNotice/><RecoveryBoundary label="IMPERIUM workspace" navigationLabel="Reload workspace" onNavigate={() => window.location.assign(window.location.pathname)}><AuthGate><App/></AuthGate></RecoveryBoundary></>);
