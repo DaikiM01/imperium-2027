@@ -35,6 +35,73 @@ export const quickRecordChoices = [
   ['journal','Write journal'], ['payout','Add payout'], ['expense','Add expense'], ['goal','Update goal'],
 ];
 export const defaultQuickRecordActions = quickRecordChoices.map(([id]) => id);
+export const wallpaperAppearancePresets = ['Original', 'Cinematic', 'Subtle', 'Obsidian', 'Custom'];
+export const wallpaperAppearanceDefaults = {
+  original: { visibility: 100, darkness: 45, brightness: 75, contrast: 100, blur: 0, gradientStrength: 0, gradientDirection: 'right', fit: 'cover', focalX: 50, focalY: 50, greetingTransparency: 15, cardTransparency: 15, adaptiveIntensity: false },
+  cinematic: { visibility: 100, darkness: 28, brightness: 92, contrast: 108, blur: 0, gradientStrength: 24, gradientDirection: 'right', fit: 'cover', focalX: 50, focalY: 50, greetingTransparency: 8, cardTransparency: 8, adaptiveIntensity: false },
+  subtle: { visibility: 38, darkness: 42, brightness: 95, contrast: 100, blur: 1, gradientStrength: 32, gradientDirection: 'bottom', fit: 'cover', focalX: 50, focalY: 50, greetingTransparency: 12, cardTransparency: 0, adaptiveIntensity: true },
+  obsidian: { visibility: 12, darkness: 66, brightness: 78, contrast: 92, blur: 2, gradientStrength: 48, gradientDirection: 'bottom', fit: 'cover', focalX: 50, focalY: 50, greetingTransparency: 0, cardTransparency: 0, adaptiveIntensity: true },
+};
+const appearanceDirections = ['left', 'right', 'top', 'bottom'];
+const bounded = (value, fallback, min, max) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+export function normalizeWallpaperAppearance(value, fallbackPreset = 'original') {
+  const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const preset = wallpaperAppearancePresets.some(item => item.toLowerCase() === raw.preset)
+    ? raw.preset : fallbackPreset;
+  const base = wallpaperAppearanceDefaults[preset] || wallpaperAppearanceDefaults.original;
+  return { ...base, ...raw, preset,
+    visibility: bounded(raw.visibility, base.visibility, 0, 100),
+    darkness: bounded(raw.darkness, base.darkness, 0, 100),
+    brightness: bounded(raw.brightness, base.brightness, 0, 150),
+    contrast: bounded(raw.contrast, base.contrast, 50, 150),
+    blur: bounded(raw.blur, base.blur, 0, 20),
+    gradientStrength: bounded(raw.gradientStrength, base.gradientStrength, 0, 100),
+    gradientDirection: appearanceDirections.includes(raw.gradientDirection) ? raw.gradientDirection : base.gradientDirection,
+    fit: ['cover', 'contain'].includes(raw.fit) ? raw.fit : base.fit,
+    focalX: bounded(raw.focalX, base.focalX, 0, 100),
+    focalY: bounded(raw.focalY, base.focalY, 0, 100),
+    greetingTransparency: bounded(raw.greetingTransparency, base.greetingTransparency, 0, 85),
+    cardTransparency: bounded(raw.cardTransparency, base.cardTransparency, 0, 75),
+    adaptiveIntensity: typeof raw.adaptiveIntensity === 'boolean' ? raw.adaptiveIntensity : base.adaptiveIntensity,
+  };
+}
+function legacyMobileAppearance(legacy = {}) {
+  return normalizeWallpaperAppearance({ preset: 'custom',
+    visibility: legacy.wallpaperOpacity ?? 25, darkness: legacy.darkness ?? 45,
+    brightness: legacy.brightness ?? 75, contrast: 100, blur: legacy.blur ?? 0,
+    gradientStrength: 0, gradientDirection: 'bottom',
+    fit: legacy.wallpaperFit || 'cover', focalX: legacy.focalX ?? 50, focalY: legacy.focalY ?? 50,
+    greetingTransparency: 15, cardTransparency: 0, adaptiveIntensity: legacy.adaptiveIntensity !== false,
+  }, 'custom');
+}
+export function normalizeAmbientCanvas(value, legacy = {}) {
+  const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  if (!raw) return { sameAcrossDevices: false, desktop: normalizeWallpaperAppearance(null, 'original'),
+    mobile: legacyMobileAppearance(legacy), desktopOverrides: {}, mobileOverrides: {} };
+  const overrides = item => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(
+    Object.entries(item).filter(([, appearance]) => appearance && typeof appearance === 'object' && !Array.isArray(appearance))
+      .map(([section, appearance]) => [section, normalizeWallpaperAppearance({ ...appearance, preset: 'custom' }, 'custom')])) : {};
+  return { ...raw, sameAcrossDevices: raw.sameAcrossDevices === true,
+    desktop: normalizeWallpaperAppearance(raw.desktop, 'original'),
+    mobile: normalizeWallpaperAppearance(raw.mobile || legacyMobileAppearance(legacy), 'custom'),
+    desktopOverrides: overrides(raw.desktopOverrides), mobileOverrides: overrides(raw.mobileOverrides) };
+}
+export function appearanceFor(prefs, page, { mobile = false } = {}) {
+  const canvas = normalizeAmbientCanvas(prefs?.ambientCanvas, prefs);
+  const scope = mobile && !canvas.sameAcrossDevices ? 'mobile' : 'desktop';
+  const base = canvas[scope];
+  const override = (scope === 'mobile' ? canvas.mobileOverrides : canvas.desktopOverrides)?.[page];
+  return override ? normalizeWallpaperAppearance({ ...base, ...override, preset: 'custom' }, 'custom') : base;
+}
+export function appearanceChanged(value, patch) {
+  const current = normalizeWallpaperAppearance(value, 'original');
+  if (Object.hasOwn(patch || {}, 'preset')) {
+    const preset = String(patch.preset || '').toLowerCase();
+    if (preset === 'custom') return { ...current, preset: 'custom' };
+    return { ...(wallpaperAppearanceDefaults[preset] || wallpaperAppearanceDefaults.original), preset };
+  }
+  return normalizeWallpaperAppearance({ ...current, ...patch, preset: 'custom' }, 'custom');
+}
 function orderedUnique(values, allowed, fallback, min = 1, max = allowed.length) {
   const result = [];
   for (const value of Array.isArray(values) ? values : []) if (allowed.includes(value) && !result.includes(value) && result.length < max) result.push(value);
@@ -89,13 +156,14 @@ export const builtInBackgrounds = [
 ];
 export function normalizePersonalization(value) {
   const p = value || {};
-  return { theme: themes[p.theme] ? p.theme : 'chosen', name:p.name || '', quoteIds:Array.isArray(p.quoteIds) ? p.quoteIds.slice(0,2) : ['theme'],
+  return { ...p, theme: themes[p.theme] ? p.theme : 'chosen', name:p.name || '', quoteIds:Array.isArray(p.quoteIds) ? p.quoteIds.slice(0,2) : ['theme'],
     themeQuoteIds:p.themeQuoteIds || {}, eyes:p.eyes || null,
     customQuotes:Array.isArray(p.customQuotes) ? p.customQuotes : [], gallery:Array.isArray(p.gallery) ? p.gallery : [], backgrounds:p.backgrounds || {},
     timeFormat:p.timeFormat === '12h' ? '12h' : '24h',
     mobileNav:normalizeMobileNavigation(p.mobileNav),
     quickRecordActions:normalizeQuickRecordActions(p.quickRecordActions),
     mobileBackgrounds:p.mobileBackgrounds && typeof p.mobileBackgrounds === 'object' ? p.mobileBackgrounds : {},
+    ambientCanvas:normalizeAmbientCanvas(p.ambientCanvas, p),
     wallpaperOpacity:Number.isFinite(Number(p.wallpaperOpacity)) ? Math.max(0,Math.min(100,Number(p.wallpaperOpacity))) : 25,
     wallpaperFade:Number.isFinite(Number(p.wallpaperFade)) ? Math.max(0,Math.min(100,Number(p.wallpaperFade))) : 65,
     wallpaperFit:['cover','contain'].includes(p.wallpaperFit) ? p.wallpaperFit : 'cover',

@@ -37,7 +37,7 @@ import { AmbientBackground, PersonalHome, PersonalizationView, PersonalInspirati
 import { VisionBoardPage } from './VisionBoardPage.jsx';
 import { Forge } from './Forge.jsx';
 import { createForgeWorkspace, normalizeForgeWorkspace } from './forgeModel.js';
-import { normalizePersonalization, themes } from './personalization';
+import { normalizePersonalization, themes, appearanceFor } from './personalization';
 import { AUDI_ALTERNATE_IMAGE, createDefaultFeaturedReward, createDefaultInspirations, deleteInspiration, moveBoardItem, normalizeFeaturedReward, normalizeInspirations, upsertInspiration } from './visionBoardModel.js';
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
 import { RecoveryBoundary } from './RecoveryBoundary.jsx';
@@ -458,10 +458,15 @@ function App({ onSignOut, userId }) {
     inspiration: id ? 'Edit personal inspiration' : 'Add personal inspiration', 'tesla-note': id ? 'Edit Tesla note' : 'New Tesla note' };
   const boardPosition = type === 'board' && id ? model.board.findIndex(entry => entry.id === id) : -1;
   const content = { model, go, open, updateModel: updateWorkspace };
-  return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}>
+  const ambientPage = page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page;
+  const desktopAppearance = appearanceFor(personal, ambientPage);
+  const mobileAppearance = appearanceFor(personal, ambientPage, { mobile: true });
+  return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}
+    style={{'--dashboard-card-alpha': 1 - desktopAppearance.cardTransparency / 100,
+      '--dashboard-card-alpha-mobile': 1 - mobileAppearance.cardTransparency / 100}}>
     <AutomaticAudioSync config={model.audio} persistAudio={persistAudio} ready={ready}/>
     <SharedMusicCatalogSync ready={ready} userId={ownerIdRef.current} audio={model.audio} persistAudio={persistAudio}/>
-    <AmbientBackground prefs={personal} page={page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page} reduced={reduced}/>
+    <AmbientBackground prefs={personal} page={ambientPage} reduced={reduced}/>
     <CommandRail items={navGroups} page={page} go={go} open={open} name={model.name} theme={personal.theme}/>
     <main className="main">
       <header className="persistent-header">

@@ -117,7 +117,7 @@ body { background: #050505; }
 .command-panel, .trading-console {
   position: relative; min-width: 0; overflow: hidden;
   border: 1px solid #393022; border-radius: 14px;
-  background: linear-gradient(145deg, #171411d9, #0b0b0bea 60%, #10100fe8);
+  background: linear-gradient(145deg, rgba(23,20,17,var(--dashboard-card-alpha,.85)), rgba(11,11,11,clamp(0,calc(var(--dashboard-card-alpha,.85) + .067),1)) 60%, rgba(16,16,15,clamp(0,calc(var(--dashboard-card-alpha,.85) + .06),1)));
   box-shadow: inset 0 1px 0 #d1aa5c20, 0 10px 26px #0003;
 }
 .command-panel::before, .trading-console::before {
@@ -283,6 +283,7 @@ body { background: #050505; }
   .priorities-panel .priority-list > .priority-row:nth-child(n+5) { display: none; }
 }
 @media (max-width: 700px) {
+  .app-shell { --dashboard-card-alpha: var(--dashboard-card-alpha-mobile,.85); }
   .command-rail { display: none; }
   .imperium .main { margin: 0; padding: env(safe-area-inset-top) 15px calc(82px + env(safe-area-inset-bottom)); }
   .imperium-quote { min-height: 34px; padding: 8px 0 3px; gap: 5px; }

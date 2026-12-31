@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceTimeZone, formatLocalTime, normalizePersonalization, removeUploadedBackground, mobileNavigationChoices, setMobileNavigationDestination, moveMobileNavigation, defaultMobileNavigation, quickRecordChoices, toggleQuickRecordAction, moveQuickRecordAction, backgroundFor } from '../src/personalization.js';
+import { deviceTimeZone, formatLocalTime, normalizePersonalization, removeUploadedBackground, mobileNavigationChoices, setMobileNavigationDestination, moveMobileNavigation, defaultMobileNavigation, quickRecordChoices, toggleQuickRecordAction, moveQuickRecordAction, backgroundFor, appearanceFor, normalizeAmbientCanvas, appearanceChanged } from '../src/personalization.js';
 
 test('time preference defaults to 24-hour and normalizes only supported formats', () => {
   assert.equal(normalizePersonalization({}).timeFormat, '24h');
@@ -58,4 +58,55 @@ test('mobile background inherits desktop section choice unless a mobile override
   assert.equal(backgroundFor(prefs, 'Home', {mobile:true}).id, 'nocturne');
   assert.equal(backgroundFor(prefs, 'Habits', {mobile:true}).id, 'embers');
   assert.equal(normalizePersonalization({}).wallpaperOpacity, 25);
+});
+
+test('accounts without Ambient Canvas settings get the original desktop appearance and retain prior mobile controls', () => {
+  const prefs = normalizePersonalization({ wallpaperOpacity: 23, darkness: 51, unknownPersonalField: { kept: true } });
+  const desktop = appearanceFor(prefs, 'Home');
+  const mobile = appearanceFor(prefs, 'Home', { mobile: true });
+  assert.equal(desktop.preset, 'original');
+  assert.equal(desktop.visibility, 100);
+  assert.equal(desktop.gradientStrength, 0);
+  assert.equal(mobile.preset, 'custom');
+  assert.equal(mobile.visibility, 23);
+  assert.equal(mobile.darkness, 51);
+  assert.deepEqual(prefs.unknownPersonalField, { kept: true });
+});
+
+test('desktop and mobile appearance presets are independent until the shared appearance option is enabled', () => {
+  const prefs = normalizePersonalization({ ambientCanvas: {
+    sameAcrossDevices: false,
+    desktop: { preset: 'cinematic' },
+    mobile: { preset: 'obsidian' },
+  } });
+  assert.equal(appearanceFor(prefs, 'Overview').preset, 'cinematic');
+  assert.equal(appearanceFor(prefs, 'Overview', { mobile: true }).preset, 'obsidian');
+  prefs.ambientCanvas.sameAcrossDevices = true;
+  assert.equal(appearanceFor(prefs, 'Overview', { mobile: true }).preset, 'cinematic');
+});
+
+test('section appearance overrides are scoped, editable, and removable without changing base appearance', () => {
+  const prefs = normalizePersonalization({ ambientCanvas: {
+    sameAcrossDevices: false, desktop: { preset: 'original' }, mobile: { preset: 'subtle' },
+    desktopOverrides: { 'Trading zone': { preset: 'custom', visibility: 100, darkness: 20 } },
+  } });
+  assert.equal(appearanceFor(prefs, 'Trading zone').visibility, 100);
+  assert.equal(appearanceFor(prefs, 'Trading zone').darkness, 20);
+  assert.equal(appearanceFor(prefs, 'Home').preset, 'original');
+  assert.equal(appearanceFor(prefs, 'Trading zone', { mobile: true }).preset, 'subtle');
+  const edited = appearanceChanged(appearanceFor(prefs, 'Trading zone'), { contrast: 125 });
+  assert.equal(edited.preset, 'custom');
+  assert.equal(edited.contrast, 125);
+  const clean = normalizeAmbientCanvas({ ...prefs.ambientCanvas, desktopOverrides: {} });
+  assert.equal(appearanceFor({ ambientCanvas: clean }, 'Trading zone').preset, 'original');
+});
+
+test('appearance preset controls keep full wallpaper visibility meaningful and clamp unsafe values', () => {
+  const appearance = normalizeAmbientCanvas({ sameAcrossDevices: false, desktop: { preset: 'original' } }).desktop;
+  assert.equal(appearance.visibility, 100);
+  assert.equal(appearanceChanged(appearance, { visibility: 100 }).preset, 'custom');
+  const bounded = normalizeAmbientCanvas({ desktop: { preset: 'custom', visibility: 180, blur: -5, contrast: 200 } }).desktop;
+  assert.equal(bounded.visibility, 100);
+  assert.equal(bounded.blur, 0);
+  assert.equal(bounded.contrast, 150);
 });
