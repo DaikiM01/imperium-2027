@@ -2,8 +2,9 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AuthGate } from './AuthGate.jsx';
 import { createRoot } from 'react-dom/client';
 import { Menu, Settings, ChevronRight, X, Search, SlidersHorizontal } from 'lucide-react';
-import { initialGoals, initialHabits, quotes, dayKey } from './data';
+import { initialHabits, quotes, dayKey } from './data';
 import { createDefaultPersonalCode } from './philosophyModel.js';
+import { createDefaultFinancialTrackers, createDefaultGoals, createDefaultPillars, moveGoal, movePillar, moveUnassignedGoal, normalizeObjectiveWorkspace, removeFinancialTracker, removeGoal, removePillar, upsertFinancialTracker, upsertGoal, upsertPillar } from './objectiveModel.js';
 import { setHabitCompletion } from './habitModel';
 import { legacyData, readWorkspaceSnapshot, writeWorkspace, restoreWorkspace, getStorageUser } from './storage';
 import { Laurel } from './ImperialArt';
@@ -54,7 +55,8 @@ const ResearchLab = lazy(() => import('./ResearchLab').then(module => ({ default
 function initialWorkspace() {
   const old = legacyData();
   return {
-    version: 1, name: old.name, goals: structuredClone(initialGoals), personalCode: createDefaultPersonalCode(),
+    version: 1, name: old.name, goals: createDefaultGoals(), pillars: createDefaultPillars(),
+    financialTrackers: createDefaultFinancialTrackers(), unassignedGoalIds: [], personalCode: createDefaultPersonalCode(),
     habits: initialHabits, history: {}, trades: [], reviews: {}, milestones: [],
     reading: {}, archetypeImages: {}, inspirations: createDefaultInspirations(themes), featuredReward: createDefaultFeaturedReward(), forge: createForgeWorkspace(),
     teslaNotes: [], audio: defaultAudio(), appearance: { reducedEffects: false },
@@ -208,7 +210,7 @@ function App({ onSignOut, userId }) {
       if (getStorageUser() !== ownerIdRef.current) return;
       revisionRef.current = snapshot.updatedAt;
       const saved = snapshot.workspace;
-      if (saved) setModel({ ...initialWorkspace(), ...saved,
+      if (saved) setModel({ ...normalizeObjectiveWorkspace({ ...initialWorkspace(), ...saved }),
         featuredReward: normalizeFeaturedReward(saved.featuredReward),
         inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
         audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)),
@@ -259,6 +261,16 @@ function App({ onSignOut, userId }) {
     setPage(next); setSelected(pillar); setMore(false); window.scrollTo({ top: 0 });
   }
   function open(type, id, scope) {
+    if (type === 'move-goal') {
+      updateWorkspace(current => id.pillarId
+        ? ({ ...current, pillars: moveGoal(current.pillars, id.pillarId, id.id, id.direction) })
+        : ({ ...current, unassignedGoalIds: moveUnassignedGoal(current.unassignedGoalIds, id.id, id.direction) }));
+      return;
+    }
+    if (type === 'move-pillar') {
+      updateWorkspace(current => ({ ...current, pillars: movePillar(current.pillars, id.id, id.direction) }));
+      return;
+    }
     if (type === 'toggle') {
       const habitId = typeof id === 'object' ? id.id : id;
       const date = typeof id === 'object' ? id.date : dayKey();
@@ -271,7 +283,12 @@ function App({ onSignOut, userId }) {
       return;
     }
     if (type === 'trade' && id && typeof id === 'object' && id.clone) { setEditor({ type, id: null, draftId: newId(), draft: id.clone }); return; }
-    setEditor({ type, id, scope, ...(!id ? { draftId: newId() } : {}) });
+    if (type === 'pillar-remove') { setEditor({ type, id, scope, draft: { destinationPillarId: '' } }); return; }
+    let draft;
+    if (type === 'goal') draft = { title: '', unit: 'USD', target: null, current: null, deadline: '', pillarId: scope || '' };
+    if (type === 'pillar') draft = { name: '', short: '', icon: 'coins', motto: '', description: '', goalIds: [] };
+    if (type === 'financial') draft = { title: '', unit: 'USD', current: null, target: null, deadline: '', source: 'manual' };
+    setEditor({ type, id, scope, ...(!id ? { draftId: newId(), ...(draft ? { draft } : {}) } : {}) });
   }
   async function save(data, picture) {
     const { type, id } = editor;
@@ -279,10 +296,27 @@ function App({ onSignOut, userId }) {
     const current = modelRef.current;
     const upsert = (list, item) => id ? list.map(x => x.id === id ? item : x) : [item, ...list];
     let next = current;
-    if (type === 'goal') next = { ...current, goals: { ...current.goals, [id]: {
-      title: data.title.trim(), unit: data.unit.trim(), target: nullableNumber(data.target),
-      current: nullableNumber(data.current), deadline: data.deadline,
-    } } };
+    if (type === 'goal') {
+      const goalId = id || recordId;
+      next = upsertGoal(current, goalId, { title: data.title.trim(), unit: data.unit.trim(),
+        target: nullableNumber(data.target), current: nullableNumber(data.current), deadline: data.deadline || '',
+        pillarId: data.pillarId || '' });
+    } else if (type === 'pillar') {
+      const existing = (current.pillars || []).find(pillar => pillar.id === id) || {};
+      const name = String(data.name || '').trim();
+      const pillar = { ...existing, id: recordId, name, short: String(data.short || '').trim() || name,
+        icon: String(data.icon || existing.icon || 'coins'), motto: String(data.motto || '').trim(),
+        description: String(data.description || '').trim() };
+      next = upsertPillar(current, pillar);
+    } else if (type === 'pillar-remove') {
+      const destination = data.destinationPillarId === 'unassigned' ? '' : data.destinationPillarId;
+      next = removePillar(current, id, destination);
+    } else if (type === 'financial') {
+      const existing = (current.financialTrackers || []).find(tracker => tracker.id === id) || {};
+      const tracker = { ...existing, id: recordId, title: String(data.title || '').trim(), unit: String(data.unit || '').trim(),
+        source: 'manual', deadline: data.deadline || '' };
+      next = upsertFinancialTracker(current, recordId, { ...tracker, current: nullableNumber(data.current), target: nullableNumber(data.target) });
+    }
     else if (type === 'settings') next = { ...current, name: data.name.trim(),
       appearance: { ...current.appearance, reducedEffects: data.reducedEffects === 'on' },
       audio: { ...current.audio, voice: { ...current.audio.voice, intro: data.intro === 'on' } } };
@@ -310,6 +344,7 @@ function App({ onSignOut, userId }) {
       else if (type === 'tesla-note') next = { ...current, teslaNotes: upsert(current.teslaNotes, item) };
     }
     await updateWorkspace(next);
+    if (type === 'pillar-remove' && selected === id) setSelected('');
     if (type === 'milestone' && !id) { player.effect('achievement'); player.speak('milestone'); }
     if (type === 'review' && id?.startsWith('weekly:')) player.speak('weekly');
     setEditor(null);
@@ -320,7 +355,9 @@ function App({ onSignOut, userId }) {
     if (editor.type === 'inspiration') {
       const theme = editor.scope === 'phoenix' ? 'phoenix' : 'chosen';
       next = { ...current, inspirations: deleteInspiration(current.inspirations, theme, editor.id) };
-    } else {
+    } else if (editor.type === 'goal') next = removeGoal(current, editor.id);
+    else if (editor.type === 'financial') next = removeFinancialTracker(current, editor.id);
+    else {
       const key = { trade: 'trades', journal: 'journal', board: 'board', milestone: 'milestones', 'tesla-note': 'teslaNotes' }[editor.type];
       if (key) next = { ...current, [key]: current[key].filter(x => x.id !== editor.id) };
     }
@@ -330,7 +367,7 @@ function App({ onSignOut, userId }) {
   async function restoreBackup({ workspace, records, audioFiles }) {
     await writes.current.catch(() => {});
     player.stop();
-    const restored = { ...initialWorkspace(), ...workspace, featuredReward: normalizeFeaturedReward(workspace.featuredReward),
+    const restored = { ...normalizeObjectiveWorkspace({ ...initialWorkspace(), ...workspace }), featuredReward: normalizeFeaturedReward(workspace.featuredReward),
       inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio),
       forge: normalizeForgeWorkspace(workspace.forge) };
     const result = await restoreWorkspace(restored, records, audioFiles, { userId: ownerIdRef.current, expectedUpdatedAt: revisionRef.current });
@@ -381,8 +418,10 @@ function App({ onSignOut, userId }) {
     window.setTimeout(() => { setEntryOpen(false); setEntering(false); }, 650);
   }
   const { type, id } = editor || {};
-  const item = type === 'goal' ? model.goals[id]
-    : editor?.draft ? editor.draft
+  const item = editor?.draft ? editor.draft
+    : type === 'goal' ? model.goals[id]
+    : type === 'pillar' ? (model.pillars || []).find(pillar => pillar.id === id)
+    : type === 'financial' ? (model.financialTrackers || []).find(tracker => tracker.id === id)
     : type === 'review' ? model.reviews[id]
     : type === 'trade' ? model.trades.find(x => x.id === id)
     : type === 'journal' ? model.journal.find(x => x.id === id)
@@ -393,7 +432,9 @@ function App({ onSignOut, userId }) {
     : type === 'featured-reward' ? model.featuredReward
     : type === 'inspiration' ? normalizeInspirations(model.inspirations, themes, model.archetypeImages)[editor.scope === 'phoenix' ? 'phoenix' : 'chosen'].find(entry => entry.id === id)
     : type === 'tesla-note' ? model.teslaNotes.find(x => x.id === id) : null;
-  const titles = { goal: 'Edit goal tracker', settings: 'Your space', habit: 'Add habit', trade: id ? 'Edit trade' : 'New trade',
+  const titles = { goal: id ? 'Edit goal tracker' : 'Add goal tracker', pillar: id ? 'Edit personal pillar' : 'Add personal pillar',
+    'pillar-remove': 'Remove personal pillar', financial: id ? 'Edit financial tracker' : 'Add financial tracker',
+    settings: 'Your space', habit: 'Add habit', trade: id ? 'Edit trade' : 'New trade',
     journal: id ? 'Edit reflection' : 'New reflection', board: id ? 'Edit board item' : 'New board item',
     review: 'Write review', milestone: id ? 'Edit milestone' : 'New milestone',
     book: 'Reading progress', archetype: 'Portrait and credit', 'featured-reward': 'Featured reward',
@@ -472,15 +513,36 @@ function App({ onSignOut, userId }) {
     <NightDisplay config={model.audio} player={player} theme={personal.theme} name={model.name}
       onExitDisplay={() => updateAudio(current => ({ ...current, nocturne: { ...current.nocturne, display: 'none' } }))}/>
     {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} onClose={() => setEditor(null)} onSave={save}
-      onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
+      onDelete={id && ['trade','journal','board','milestone','tesla-note','inspiration','goal','financial'].includes(type) ? remove : null} initialPicture={item?.picture || ''}>
       {pictureProps => <>
-        {type === 'goal' && <>
+      {type === 'goal' && <>
           <Field label="Goal name" name="title" value={item.title} required maxLength={100}/>
           <Field label="Unit (USD, days, sessions…)" name="unit" value={item.unit} required maxLength={24}/>
           <Field label="Target" name="target" value={item.target} type="number" min="0.01" step="any"/>
           <Field label="Current progress" name="current" value={item.current} type="number" min="0" step="any"/>
           <Field label="Deadline" name="deadline" value={item.deadline} type="date"/>
-          <p className="form-note">Leave unknown amounts blank. Debt progress means amount repaid; funding means amount saved for school.</p>
+          <label>Personal pillar<select name="pillarId" defaultValue={item.pillarId || (id ? (model.pillars || []).find(p => p.goalIds?.includes(id))?.id || '' : '')}><option value="">Unassigned</option>{(model.pillars || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <p className="form-note">Leave unknown amounts blank. Goal values are personal trackers and do not change financial transactions.</p>
+        </>}
+        {type === 'pillar' && <>
+          <Field label="Pillar name" name="name" value={item.name} required maxLength={80}/>
+          <Field label="Short label" name="short" value={item.short} maxLength={24}/>
+          <label>Icon<select name="icon" defaultValue={item.icon || 'coins'}>{[['coins','Coins'],['vault','Vault'],['heart','Heart'],['medical','Medical'],['activity','Activity'],['mind','Mind'],['target','Target'],['book','Book'],['star','Star'],['shield','Shield']].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <Field label="Motto" name="motto" value={item.motto} maxLength={140}/>
+          <TextField label="Description" name="description" value={item.description} maxLength={600}/>
+        </>}
+        {type === 'pillar-remove' && <>
+          <p className="form-note">Goals in this pillar will stay in your workspace. Choose another pillar or keep them unassigned.</p>
+          <label>Move this pillar’s goals to<select name="destinationPillarId" defaultValue="unassigned"><option value="unassigned">Keep unassigned</option>{(model.pillars || []).filter(p => p.id !== id).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <p className="form-note">Saving this choice confirms removal of the pillar.</p>
+        </>}
+        {type === 'financial' && <>
+          <Field label="Tracker name" name="title" value={item.title} required maxLength={100}/>
+          <Field label="Currency or unit (USD, CAD, EUR, units…)" name="unit" value={item.unit || (item.goalId ? model.goals[item.goalId]?.unit : '')} required maxLength={24}/>
+          <Field label="Target amount" name="target" value={item.target ?? (item.goalId ? model.goals[item.goalId]?.target : '')} type="number" min="0" step="any"/>
+          <Field label="Current amount" name="current" value={item.current ?? (item.goalId ? model.goals[item.goalId]?.current : '')} type="number" step="any"/>
+          <Field label="Deadline" name="deadline" value={item.deadline || (item.goalId ? model.goals[item.goalId]?.deadline : '')} type="date"/>
+          {item.goalId && <p className="form-note">This tracker is linked to its goal. Editing amounts updates that goal only, never a transaction.</p>}
         </>}
         {type === 'settings' && <>
           <Field label="Display name" name="name" value={model.name} maxLength={40}/>
