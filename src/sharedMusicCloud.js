@@ -3,6 +3,7 @@ import { getStorageUser } from './storage.js';
 import { validatePrivateAudioFile } from './privateAudioStorage.js';
 import { SHARED_MUSIC_BUCKET, SHARED_MUSIC_MAX_BYTES, sharedMusicObjectPath, sharedTrackMetadata } from './sharedMusicModel.js';
 import { validateSharedMusicBackup } from './sharedMusicBackupModel.js';
+import { blobToBase64 } from './base64.js';
 
 const env = import.meta.env || {};
 const configuredKey = String(env.VITE_IMPERIUM_SHARED_MUSIC_LIBRARY_KEY || '');
@@ -54,14 +55,6 @@ async function digest(blob) {
   if (!globalThis.crypto?.subtle) throw new Error('Secure audio content verification is unavailable in this browser.');
   const result = await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
   return [...new Uint8Array(result)].map(value => value.toString(16).padStart(2, '0')).join('');
-}
-function base64FromBlob(blob) {
-  return blob.arrayBuffer().then(buffer => {
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-    return btoa(binary);
-  });
 }
 async function verifiedDownload(library, path, expectedHash) {
   currentUserOrThrow(library.userId);
@@ -132,7 +125,7 @@ export async function exportSharedMusicBackup() {
     if (blob.size !== Number(track.byte_size)) throw new Error(`Shared track “${track.title || track.id}” has a size mismatch; no complete library backup was produced.`);
     objectFiles.set(objectPath, {
       id: String(track.id), path: objectPath, type: String(track.content_type || blob.type || 'application/octet-stream'),
-      size: blob.size, sha256: String(track.sha256), data: await base64FromBlob(blob),
+      size: blob.size, sha256: String(track.sha256), data: await blobToBase64(blob),
     });
   }
   currentUserOrThrow(library.userId);

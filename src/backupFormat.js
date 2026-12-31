@@ -1,4 +1,5 @@
 import { parseResearchBackup, researchBackup } from './researchStore.js';
+import { bytesToBase64 } from './base64.js';
 
 export function workspaceBackup(workspace, records, audioFiles = [], ownerId = '') {
   return { format: 'imperium-workspace', version: 1, ownerId: ownerId || '', workspace, research: researchBackup(records), audioFiles };
@@ -42,12 +43,6 @@ async function sha256(blob) {
   return [...new Uint8Array(hash)].map(value => value.toString(16).padStart(2, '0')).join('');
 }
 
-function encodeBase64(bytes) {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
-}
-
 function countEmbeddedImages(value, seen = new Set()) {
   if (typeof value === 'string') return value.startsWith('data:image/') ? 1 : 0;
   if (!value || typeof value !== 'object' || seen.has(value)) return 0;
@@ -58,17 +53,30 @@ function countEmbeddedImages(value, seen = new Set()) {
 }
 
 export async function createPersonalBackup(workspace, records, ownerId, {
-  audioFiles = [], missingAssets = [], emergency = false, createdAt = new Date().toISOString(),
+  audioFiles = [], missingAssets = [], emergency = false, createdAt = new Date().toISOString(), onProgress = () => {}, includeAudioData = true,
 } = {}) {
   if (!ownerId) throw new Error('A signed-in account is required to create a personal backup.');
-  const encodedFiles = emergency ? [] : await Promise.all(audioFiles.map(async file => ({
-    id: String(file.id),
-    type: String(file.blob?.type || 'application/octet-stream'),
-    name: String(file.name || ''),
-    size: Number(file.blob?.size) || 0,
-    sha256: await sha256(file.blob),
-    data: encodeBase64(new Uint8Array(await file.blob.arrayBuffer())),
-  })));
+  // Keep one file's temporary byte array at a time. Promise.all here multiplied
+  // peak memory by the number of recordings in large personal libraries.
+  const encodedFiles = [];
+  if (!emergency) {
+    for (const file of audioFiles) {
+      if (!file?.blob || typeof file.blob.arrayBuffer !== 'function') {
+        throw new Error(`Audio file “${file?.name || file?.id || 'unknown'}” is unavailable for backup.`);
+      }
+      onProgress({ index: encodedFiles.length + 1, total: audioFiles.length, name: String(file.name || file.id || '') });
+      const hash = await sha256(file.blob);
+      const encoded = {
+        id: String(file.id),
+        type: String(file.blob.type || 'application/octet-stream'),
+        name: String(file.name || ''),
+        size: Number(file.blob.size) || 0,
+        sha256: hash,
+      };
+      if (includeAudioData) encoded.data = bytesToBase64(new Uint8Array(await file.blob.arrayBuffer()));
+      encodedFiles.push(encoded);
+    }
+  }
   const sharedReferences = collectSharedAudioReferences(workspace).map(reference => ({
     id: reference.id, trackId: reference.sharedTrackId, path: reference.path, sha256: reference.sha256,
   }));
@@ -121,6 +129,12 @@ export function parseWorkspaceBackup(value) {
   }
   if (value.audioFiles && !Array.isArray(value.audioFiles)) throw new Error('Invalid audio backup.');
   const audioFiles = (value.audioFiles || []).map(file => {
+    if (file && typeof file.id === 'string' && file.blob instanceof Blob && typeof file.type === 'string' && file.type.startsWith('audio/')) {
+      if (value.version === 2 && (Number(file.size) !== file.blob.size || !/^[a-f0-9]{64}$/i.test(String(file.sha256 || '')))) {
+        throw new Error('The backup audio inventory is damaged or incomplete.');
+      }
+      return { id: file.id, name: String(file.name || ''), blob: file.blob, ...(value.version === 2 ? { size: Number(file.size), sha256: String(file.sha256).toLowerCase() } : {}) };
+    }
     if (!file || typeof file.id !== 'string' || typeof file.data !== 'string' || typeof file.type !== 'string' || !file.type.startsWith('audio/')) {
       throw new Error('Invalid audio file in backup.');
     }
@@ -157,9 +171,7 @@ export function personalBackupPreview(backup) {
 
 async function encodeAudio(file) {
   const bytes = new Uint8Array(await file.blob.arrayBuffer());
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return { id: file.id, type: file.blob.type, data: btoa(binary) };
+  return { id: file.id, type: file.blob.type, data: bytesToBase64(bytes) };
 }
 export async function downloadWorkspaceBackup(workspace, records, date, files = [], ownerId = '') {
   const audioFiles = await Promise.all(files.map(encodeAudio));

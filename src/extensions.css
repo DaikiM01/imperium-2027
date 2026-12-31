@@ -234,6 +234,18 @@
 .backup-confirm { display: flex !important; align-items: start; gap: 9px; color: #d4c8b0; font-size: 12px !important; }
 .backup-confirm input { margin-top: 3px; accent-color: #c5a059; }
 .backup-summary { border-left: 2px solid #b59554; padding: 9px 12px; background: #c5a0590d; color: #e0d2b2; font-size: 12px; overflow-wrap: anywhere; }
+.backup-password-feedback { margin: -7px 0 0; color: #c9a1a0; font-size: 11px; }
+.backup-password-feedback.is-ready { color: #c7b57e; }
+.backup-progress, .backup-download-notice { display: flex; align-items: center; gap: 9px; margin: 0; padding: 10px 12px; border: 1px solid #4a3e28; border-radius: 8px; background: #0b0a08; color: #d8c18a; font-size: 12px; overflow-wrap: anywhere; }
+.backup-download-notice { border-color: #332e24; color: #c9bfad; }
+.backup-progress-indicator { flex: 0 0 8px; width: 8px; height: 8px; border: 1px solid #927a48; border-radius: 50%; background: #c5a059; }
+.backup-progress-indicator.is-active { animation: backup-pulse 1.15s ease-in-out infinite alternate; }
+@keyframes backup-pulse { from { opacity: .45; box-shadow: 0 0 0 #c5a05900; } to { opacity: 1; box-shadow: 0 0 10px #c5a05980; } }
+.backup-ready { display: grid; gap: 10px; padding: 13px; }
+.backup-ready > div { display: grid; gap: 4px; min-width: 0; }
+.backup-ready strong { color: #ddc58a; font-size: 13px; }
+.backup-ready span, .backup-ready small { color: #aaa08e; font-size: 11px; overflow-wrap: anywhere; }
+.backup-ready .outline-button { min-height: 44px; justify-self: start; }
 .pwa-readiness { display: grid; gap: 10px; padding: 13px; margin-top: 4px; }
 .pwa-readiness-head { display: flex; justify-content: space-between; align-items: center; color: #c7a35c; }
 .pwa-readiness-head h3 { margin: 3px 0 0; color: #e7dec9; font: 16px Georgia,serif; }
