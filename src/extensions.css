@@ -251,6 +251,26 @@
 .pwa-readiness-head h3 { margin: 3px 0 0; color: #e7dec9; font: 16px Georgia,serif; }
 .pwa-readiness-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .pwa-readiness-actions .outline-button { min-height: 42px; }
+.sync-management { display:grid; gap:12px; padding:14px; margin-top:6px; }
+.sync-management-head { display:flex; align-items:center; justify-content:space-between; color:#c7a35c; }
+.sync-management-head h3 { margin:4px 0 0; color:#e7dec9; font:16px Georgia,serif; }
+.sync-management-summary { display:grid; gap:7px; margin:0; }
+.sync-management-summary > div { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; border-bottom:1px solid #2b2821; padding:0 0 6px; }
+.sync-management-summary dt { color:#aaa08e; font-size:11px; }
+.sync-management-summary dd { max-width:65%; margin:0; color:#e0d2b2; font-size:11px; text-align:right; overflow-wrap:anywhere; }
+.sync-management-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.sync-management-actions .outline-button,.sync-conflict-review .gold-button { min-height:44px; }
+.sync-conflict-review { display:grid; gap:10px; padding:12px; border:1px solid rgba(197,160,89,.32); border-radius:8px; background:rgba(10,10,10,.72); }
+.sync-conflict-title { display:flex; align-items:center; gap:8px; color:#d7ba7b; font-size:12px; }
+.sync-conflict-choice { display:grid; grid-template-columns:minmax(0,1fr) minmax(150px,auto); align-items:center; gap:10px; color:#ddd2bc; font-size:11px; }
+.sync-conflict-choice small { color:#938978; }
+.sync-conflict-choice select { width:100%; min-height:44px; padding:9px 11px; border:1px solid #403a2e; border-radius:6px; background:#090909; color:#e9ddc4; }
+.sync-message { margin:0; color:#e6c881; font-size:11px; line-height:1.55; }
+@media(max-width:520px) {
+  .sync-management { padding:12px; }
+  .sync-conflict-choice { grid-template-columns:1fr; gap:6px; }
+  .sync-management-actions > button { min-height:44px; }
+}
 .pwa-update-notice { position: fixed; z-index: 100; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(620px, calc(100vw - 28px)); padding: 14px; display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 1px solid #776039; border-radius: 12px; color: #eee4cf; background: #090908f5; box-shadow: 0 12px 40px #000b; }
 .pwa-update-notice > div { display: grid; gap: 4px; min-width: 0; }
 .pwa-update-notice strong { font: 15px Georgia,serif; }

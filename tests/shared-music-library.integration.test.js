@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
 import { sharedMusicObjectPath } from '../src/sharedMusicModel.js';
+import { createEncryptedBackupFile, decryptBackupPayload, encryptBackupPayload } from '../src/backupEncryption.js';
+import { validateSharedMusicBackup } from '../src/sharedMusicBackupModel.js';
 
 function parseEnv(source) {
   const values = {};
@@ -115,6 +117,34 @@ test('shared Music Bank Storage is restricted to explicit library members', {
     const renamed = await b.from('imperium_shared_music_tracks').update({ title: 'Updated synthetic shared title', updated_at: new Date().toISOString() }).eq('id', row.id).eq('library_id', primary.id).select('title').single();
     assert.ifError(renamed.error);
     assert.equal(renamed.data.title, 'Updated synthetic shared title', 'Either member can update common song metadata.');
+
+    // Exercise the complete encrypted export/download/decrypt/validation path
+    // against the authorized disposable library and its actual private objects.
+    const allTracks = await a.from('imperium_shared_music_tracks').select('id,library_id,sha256,title,artist,object_path,content_type,byte_size,created_at,updated_at,archived_at').eq('library_id', primary.id);
+    assert.ifError(allTracks.error);
+    const files = new Map();
+    for (const track of allTracks.data || []) {
+      if (files.has(track.object_path)) continue;
+      const audio = await a.storage.from('imperium-shared-music').download(track.object_path);
+      assert.ifError(audio.error);
+      const objectBytes = Buffer.from(await audio.data.arrayBuffer());
+      assert.equal(createHash('sha256').update(objectBytes).digest('hex'), track.sha256);
+      assert.equal(objectBytes.byteLength, Number(track.byte_size));
+      files.set(track.object_path, { path: track.object_path, sha256: track.sha256, type: track.content_type, size: objectBytes.byteLength, data: objectBytes.toString('base64') });
+    }
+    const sharedPayload = { format: 'imperium-shared-music', version: 1, createdAt: new Date().toISOString(), libraryId: primary.id,
+      trackCount: allTracks.data.length, objectCount: files.size,
+      tracks: allTracks.data.map(track => ({ id: track.id, title: track.title, artist: track.artist || '', sha256: track.sha256,
+        objectPath: track.object_path, contentType: track.content_type, byteSize: Number(track.byte_size), createdAt: track.created_at,
+        updatedAt: track.updated_at, archivedAt: track.archived_at })), audioFiles: [...files.values()], complete: true };
+    const encryptedShared = await encryptBackupPayload(sharedPayload, 'temporary-shared-backup-passphrase');
+    const downloadedSharedFile = createEncryptedBackupFile(encryptedShared, 'synthetic-shared-library.enc');
+    const reopenedSharedFile = JSON.parse(await downloadedSharedFile.blob.text());
+    const decryptedShared = await decryptBackupPayload(reopenedSharedFile, 'temporary-shared-backup-passphrase');
+    const validatedShared = validateSharedMusicBackup(decryptedShared, primary.id);
+    assert.equal(downloadedSharedFile.filename, 'synthetic-shared-library.enc');
+    assert.equal(decryptedShared.trackCount, allTracks.data.length);
+    assert.equal(validatedShared.files.size, files.size, 'Every private object is integrity checked again after decryption.');
 
     const nonmemberRow = await getOrCreateTestTrack(a, memberOnly, bytes, hash, sharedMusicObjectPath(memberOnly.id, hash));
     const nonmemberRead = await b.storage.from('imperium-shared-music').download(nonmemberRow.object_path);

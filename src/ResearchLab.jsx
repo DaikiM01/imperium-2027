@@ -133,14 +133,18 @@ export function ResearchLab({ records = [], setRecords, trades = [], go, open, i
   const snapshot = id => id === 'current' ? makeSnapshot(records) : records.find(r => r.id === id)?.data?.snapshot || {};
   async function commit(change) {
     try {
-      await changeResearch(change);
+      const result = await changeResearch(change);
       setRecords(prev => {
         const map = new Map(prev.map(r => [r.id, r]));
         (change.remove || []).forEach(id => map.delete(id));
         (change.put || []).forEach(r => map.set(r.id, r));
         return [...map.values()];
       });
-      setMessage('Research saved to your account.');
+      setMessage(result?.status === 'pending'
+        ? 'Saved on this device — waiting for cloud synchronization.'
+        : result?.status === 'conflict'
+          ? 'Research conflict detected. Both copies are preserved; review Settings → Device and cloud changes.'
+          : 'Research saved and confirmed in your account.');
       return true;
     } catch (err) { setMessage(`Research sync failed: ${err?.message || 'Check your account connection and try again.'}`); return false; }
   }

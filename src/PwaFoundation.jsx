@@ -21,7 +21,7 @@ export function PwaUpdateNotice() {
         setAvailable(waiting);
         const activeField = document.activeElement?.matches?.('input:not([type="submit"]), textarea, select, [contenteditable="true"]');
         const busy = document.querySelector('.dialog-backdrop, .page-content form') || activeField ||
-          document.querySelector('.workspace-save-status.saving, .workspace-save-status.error, .workspace-save-status.conflict');
+          document.querySelector('.workspace-save-status.saving, .workspace-save-status.error, .workspace-save-status.conflict, .workspace-save-status.pending');
         setSafe(!busy);
       };
       check();
@@ -76,7 +76,7 @@ export function PwaReadinessPanel() {
   return <section className="pwa-readiness panel" aria-label="Device storage and application readiness"><div className="pwa-readiness-head"><div><span className="eyebrow">DEVICE READINESS</span><h3>Application and storage</h3></div><HardDrive size={18}/></div>
     <dl><div><dt>Installed display</dt><dd>{details.installed ? 'Standalone app' : 'Browser'}</dd></div><div><dt>Application version</dt><dd>{BUILD_VERSION}</dd></div><div><dt>App shell cache</dt><dd>{details.cache == null ? 'Unavailable' : details.cache.ready ? `Ready · ${mb(details.cache.bytes)}` : 'Not cached'}</dd></div><div><dt>Origin storage used</dt><dd>{mb(details.usage)}</dd></div><div><dt>Estimated quota</dt><dd>{mb(details.quota)}</dd></div><div><dt>Persistent storage</dt><dd>{details.persistent == null ? 'Unavailable' : details.persistent ? 'Granted' : 'Not granted'}</dd></div><div><dt>Last confirmed cloud sync</dt><dd>Unavailable here</dd></div><div><dt>Last successful backup</dt><dd>Not recorded on this device</dd></div></dl>
     <div className="pwa-readiness-actions"><button className="outline-button" type="button" onClick={requestPersistent}>Request persistent storage</button><button className="text-link" type="button" onClick={refresh}>Refresh measurements</button></div>
-    {message && <p role="status" className="form-note">{message}</p>}<p className="form-note">Storage estimates are browser-provided and can change. Persistent storage reduces eviction risk but does not guarantee that the operating system will retain cached data. This application shell does not provide offline workspace editing.</p>
+    {message && <p role="status" className="form-note">{message}</p>}<p className="form-note">Storage estimates are browser-provided and can change. Persistent storage reduces eviction risk but does not guarantee that the operating system will retain private device data. IMPERIUM keeps an account-scoped offline workspace copy after a successful online load; check Settings for pending synchronization and conflicts. Background sync is not guaranteed while the app is closed.</p>
     <p className="form-note">To install on iPhone: open IMPERIUM in Safari, tap Share, then Add to Home Screen. Each account signs in normally; the app uses the same website and Supabase workspace.</p>
   </section>;
 }

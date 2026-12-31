@@ -4,8 +4,8 @@
 
 | Data | Current store | Scope / recovery note |
 | --- | --- | --- |
-| Workspace JSON (including trades, goals, habits, preferences, images stored as data URLs, and personal playlists) | `imperium_workspaces` in Supabase | One row per authenticated user, protected by the existing RLS and timestamp compare-and-swap save. Unknown workspace fields remain in the JSON snapshot. |
-| Academy and other research records | `imperium_research` in Supabase | One row per authenticated user and stable record ID, protected by existing RLS. |
+| Workspace JSON (including trades, goals, habits, preferences, images stored as data URLs, and personal playlists) | `imperium_workspaces` in Supabase; verified private device copy in account-namespaced IndexedDB | One row per authenticated user, protected by existing RLS and timestamp compare-and-swap save. Unknown workspace fields remain in the JSON snapshot. |
+| Academy and other research records | `imperium_research` in Supabase; account-namespaced IndexedDB cache and mutation queue | One row per authenticated user and stable record ID, protected by existing RLS and conditional record updates. |
 | Private audio objects | Private Supabase Storage bucket | User-prefixed object paths and existing ownership policies. Personal backup downloads only references categorized as private and still validates the owner path. |
 | Shared Music Cloud metadata and audio | Membership-controlled table and private shared bucket | Available only after the existing membership lookup. Personal exports preserve references; a separate shared export contains shared tracks and verified object bytes, not playlists or private voices. |
 | Device-local audio originals/cache | User-namespaced IndexedDB `imperium-local-<user UUID>` | Not a cloud backup by itself. Personal export includes the current authenticated browser’s readable local audio. Originals are retained during restore. |
@@ -45,16 +45,38 @@ No Mac job, credential, external service or schedule has been configured. The av
 
 This procedure has no new subscription cost; encrypted storage media or remote storage may cost money. It is not automatic and has no background job. For unattended backups, a signed local agent with credentials in macOS Keychain could be considered later, but that requires explicit owner review and a separate authentication design. It must not use a service-role key in the app or repository. No privileged credentials or production schedule are configured by this update.
 
+## INDEPENDENCE offline workspace
+
+The authenticated web app now keeps a verified workspace snapshot and private Academy/research rows in the existing user-namespaced IndexedDB database. The database version was advanced locally from 3 to 4 by adding `outbox` and `syncMeta` stores; the existing `workspace`, `research`, and `audio` stores are preserved. No Supabase migration, policy change, new dependency, or production setting is required.
+
+Workspace edits are committed to the device copy and a stable-ID pending operation in one IndexedDB transaction before the app attempts network sync. Research changes do the same at stable record granularity. The queue stores the user UUID, operation ID, record ID, base snapshot/revision, target value, state, retry count, and conflict details. The current JSON workspace schema is unchanged, so all supported workspace sections, unknown fields, IDs, and embedded images travel together. Academy and research data remain in the existing private table and are cached per account.
+
+Sync uses the existing server-side conditional workspace update on the observed `updated_at` revision and the existing per-record conditional research update. It never writes without that comparison. Reconnect checks whether the exact target is already present (a lost-response retry), merges non-overlapping workspace fields and stable-ID records, and attempts a new compare-and-swap. Different-record edits can therefore be kept together. Same-field edits, simultaneous reorders, and delete-versus-edit cases remain queued with both copies and require an explicit Settings choice. Research records use the same compare-before-write principle; distinct fields on one record can merge, while delete/edit cases require a choice. Pending operations are not cleared until cloud state is read back and confirmed.
+
+Offline startup is available only after a previous authenticated online load on that device and a still-present locally stored Supabase session for the same user. First-time login and first-time workspace loading still require the network. Account databases and queue rows are separated by the Supabase user UUID. Signing out does not erase pending information; the app warns before sign-out. Browser updates wait while synchronization is pending. The service worker continues to cache only public application-shell assets, never private API data.
+
+**Device privacy limitation:** workspace and research IndexedDB values are not encrypted at rest by this app. They are protected from the other IMPERIUM account by UUID-scoped databases and normal application authentication, but anyone with access to the same unlocked browser profile or developer tools may be able to inspect them. A lost device cannot be remotely wiped while offline. Use offline mode only on a personally controlled, device-locked profile, keep encrypted backups, and do not treat offline state as proof of current cloud authentication. Browser quota/eviction is not fully preventable; the app never purges unsynchronized data automatically. No reliable background synchronization is promised after the app is closed.
+
+If IndexedDB is full or unavailable while online, the app tries a direct cloud compare-and-swap and confirms that result; it shows a local-cache warning if that succeeds without a device copy. If offline local persistence itself fails, the change remains visible in the current page with a save error and retry/export path; do not close that page until a confirmed save or recovery export.
+
+## Backup acceptance and owner preview
+
+Automated acceptance covers a synthetic emergency data-only encrypted download/decrypt/inventory preview, chunk tamper detection, partial restore retries and the live private Shared Music Cloud export/decrypt/hash verification against the authorized disposable test library. The full live test also checks that the separate nonmember test account cannot read the library. These do not decrypt or restore either real account’s backup.
+
+To check your real encrypted backup safely on your Mac: sign in to the account that created that backup, open **Settings → Workspace backup and restore**, choose the encrypted file, enter the password directly in IMPERIUM, and select **Unlock backup preview**. Review the account, backup date, workspace/research/audio inventory, and any missing asset list. Stop there. Do not choose Restore, and do not send the file password or session details here. The password is processed locally for preview and is not included in the backup. Repeat separately for the other account. For shared audio, use the Shared Music Cloud backup preview while signed in as an authorized member of that library.
+
+The test suite verifies preview parsing and identity/inventory validation, but an authenticated browser download and restore-preview interaction on disposable accounts was not exercised in this milestone. Restore failure reporting is covered by deterministic stage/interruption tests; a destructive live restore drill was intentionally not run.
+
 ## PWA foundation
 
 The manifest and icon identify the same IMPERIUM website in browser and standalone display mode. Production builds enumerate the built Vite assets and public icons into the service worker’s versioned shell allowlist. Installation of a replacement cache must succeed before its worker can activate; an update waits until the user chooses it. The UI blocks the update action while an editor/dialog is open or the workspace save indicator is not confirmed. Only same-origin allowlisted static assets and the application shell are cached. Authenticated APIs, Supabase responses, signed media URLs, workspaces, research, private audio and shared audio are excluded.
 
-This makes the application shell loadable where the browser has retained the cache. It does not make workspace editing or audio available offline. Browser storage estimates and persistence grants are advisory and do not guarantee retention.
+This makes the application shell loadable where the browser has retained the cache. The account-scoped IndexedDB workspace/research cache and pending queue described above provide the web offline editing path; service-worker caching itself remains limited to public assets. Browser storage estimates and persistence grants are advisory and do not guarantee retention. Shared Music Cloud streaming and new cloud uploads still need a connection. This milestone does not add selected-track offline downloads.
 
 ## Install on iPhone
 
 Open the production IMPERIUM site in Safari, use **Share → Add to Home Screen**, and launch its new icon. Sign in with the appropriate existing account. The website remains available in Safari; no App Store listing or Apple developer membership is required for this web-app install flow. iOS may still suspend playback and manage local storage according to its own policies.
 
-## Phase III requirements
+## Next milestone requirements
 
-Before offline editing is enabled, implement account-scoped durable pending operations, stable operation IDs, conflict-aware server revisions, recovery after interrupted sync, logout/switch safeguards, and transactional or resumable restore. Do not treat this app-shell cache or existing IndexedDB audio cache as offline workspace support.
+The next approved milestone is ASCENSION + AMBIENT CANVAS. Any future encrypted offline database or offline audio download feature needs its own device unlock, account-switch, quota, revocation, and cross-device conflict review. Do not infer that such encryption or full offline audio support exists yet.

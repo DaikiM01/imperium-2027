@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEncryptedBackupFile, decryptBackupFilePayload, decryptBackupPayload, encryptBackupFilePayload, encryptBackupPayload, isChunkedEncryptedBackupFile, requestBackupFileDownload } from '../src/backupEncryption.js';
-import { createPersonalBackup, parseWorkspaceBackup, verifyBackupAudioIntegrity } from '../src/backupFormat.js';
+import { createPersonalBackup, parseWorkspaceBackup, personalBackupPreview, verifyBackupAudioIntegrity } from '../src/backupFormat.js';
 
 test('backup download builds a non-empty encrypted file and keeps a manual-download payload', async () => {
   const prepared = createEncryptedBackupFile({ format: 'imperium-encrypted-backup', ciphertext: 'ciphertext' }, 'personal.enc');
@@ -117,4 +117,27 @@ test('chunked backup rejects missing, modified, duplicated and reordered encrypt
       return true;
     }, `${label} chunk data must be rejected`);
   }
+});
+
+test('emergency data-only backup prepares a downloadable encrypted file and decrypts without audio', async () => {
+  const workspace = { habits: [{ id: 'synthetic-habit', label: 'Test only' }], trades: [], journal: [], board: [], milestones: [], goals: {}, history: {}, reviews: {} };
+  const payload = await createPersonalBackup(workspace, [{ id: 'synthetic-research', kind: 'observation', data: { note: 'Synthetic recovery verification.' } }], 'disposable-account', {
+    emergency: true,
+    audioFiles: [{ id: 'synthetic-local-audio', name: 'Synthetic voice', blob: new Blob(['never embedded'], { type: 'audio/mpeg' }) }],
+  });
+  const encrypted = await encryptBackupPayload(payload, 'temporary-emergency-passphrase');
+  const prepared = createEncryptedBackupFile(encrypted, 'synthetic-emergency.enc');
+  const downloadedFile = JSON.parse(await prepared.blob.text());
+  const decrypted = await decryptBackupPayload(downloadedFile, 'temporary-emergency-passphrase');
+  const restored = parseWorkspaceBackup(decrypted);
+  const preview = personalBackupPreview(restored);
+  assert.equal(prepared.filename, 'synthetic-emergency.enc');
+  assert.equal(restored.ownerId, 'disposable-account');
+  assert.equal(restored.backupType, 'emergency-data-only');
+  assert.equal(restored.audioFiles.length, 0);
+  assert.equal(restored.records[0].data.note, 'Synthetic recovery verification.');
+  assert.equal(restored.missingAssets.some(item => item.id === 'synthetic-local-audio'), true);
+  assert.equal(preview.researchRecords, 1);
+  assert.equal(preview.privateAudioFiles, 0);
+  assert.equal(preview.missingAssets, 1);
 });

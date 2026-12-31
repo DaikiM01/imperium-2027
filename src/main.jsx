@@ -6,7 +6,7 @@ import { initialHabits, quotes, dayKey } from './data';
 import { createDefaultPersonalCode } from './philosophyModel.js';
 import { createDefaultFinancialTrackers, createDefaultGoals, createDefaultPillars, moveGoal, movePillar, moveUnassignedGoal, normalizeObjectiveWorkspace, removeFinancialTracker, removeGoal, removePillar, upsertFinancialTracker, upsertGoal, upsertPillar } from './objectiveModel.js';
 import { setHabitCompletion } from './habitModel';
-import { legacyData, readWorkspaceSnapshot, writeWorkspace, restoreWorkspace, getStorageUser } from './storage';
+import { legacyData, readWorkspaceSnapshot, saveWorkspaceDurably, synchronizePendingWorkspace, synchronizePendingResearch, getStorageUser } from './storage';
 import { Laurel } from './ImperialArt';
 import {
   navGroups, GoalsView, HabitsView, JournalView, ReviewsView,
@@ -42,6 +42,7 @@ import { AUDI_ALTERNATE_IMAGE, createDefaultFeaturedReward, createDefaultInspira
 import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
 import { RecoveryBoundary } from './RecoveryBoundary.jsx';
 import { PwaReadinessPanel, PwaUpdateNotice } from './PwaFoundation.jsx';
+import { SyncManagement } from './SyncManagement.jsx';
 import './styles.css';
 import './layout.css';
 import './imperium.css';
@@ -146,8 +147,18 @@ function App({ onSignOut, userId }) {
   const saveGeneration = useRef(0);
   const lastQueuedModel = useRef(null);
   const lastQueuedPromise = useRef(null);
+  const skipInitialSave = useRef(true);
   const modelRef = useRef(model);
   modelRef.current = model;
+  const saveStatusRef = useRef(saveStatus);
+  saveStatusRef.current = saveStatus;
+  function fromSavedWorkspace(saved) {
+    return { ...normalizeObjectiveWorkspace({ ...initialWorkspace(), ...saved }),
+      featuredReward: normalizeFeaturedReward(saved.featuredReward),
+      inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
+      audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)),
+      forge: normalizeForgeWorkspace(saved.forge) };
+  }
   const section = page === 'Trading zone' ? zoneSection : page;
   const greetingSessionKey = 'imperium-voice-played:' + (getStorageUser() || 'authenticated');
   const player = useAtmosphere(model.audio, section, ready, updateAudio);
@@ -159,6 +170,20 @@ function App({ onSignOut, userId }) {
     const change = () => setSystemReduced(media.matches);
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
+  }, []);
+  useEffect(() => {
+    const onSyncState = event => {
+      if (event.detail?.userId !== ownerIdRef.current) return;
+      if (event.detail.conflictCount > 0) {
+        setSaveStatus('conflict'); setSaveError('Competing device and cloud changes were preserved. Review them in Settings → Device and cloud changes.');
+      } else if (event.detail.pendingCount > 0) {
+        setSaveStatus('pending'); setSaveError(navigator.onLine === false ? 'Changes are saved on this device and will sync when the connection returns.' : 'Changes are saved on this device and still need cloud confirmation.');
+      } else if (['pending','device'].includes(saveStatusRef.current)) {
+        setSaveStatus('saved'); setSaveError('');
+      }
+    };
+    window.addEventListener('imperium:sync-state', onSyncState);
+    return () => window.removeEventListener('imperium:sync-state', onSyncState);
   }, []);
   useCommandShortcut(setCommandOpen);
   function updateAudio(updater) {
@@ -176,17 +201,23 @@ function App({ onSignOut, userId }) {
         error.code = 'WORKSPACE_ACCOUNT_CHANGED';
         throw error;
       }
-      const result = await writeWorkspace(snapshot, { userId: ownerId, expectedUpdatedAt: revisionRef.current });
-      revisionRef.current = result.updatedAt;
+      const result = await saveWorkspaceDurably(snapshot, { userId: ownerId, expectedUpdatedAt: revisionRef.current });
+      if (result.snapshot?.updatedAt !== undefined) revisionRef.current = result.snapshot.updatedAt;
       return result;
     });
     writes.current = write;
     lastQueuedModel.current = snapshot;
     lastQueuedPromise.current = write;
-    write.then(() => {
+    write.then(result => {
       if (generation === saveGeneration.current && modelRef.current === snapshot) {
-        setSaveStatus('saved');
-        setSaveError('');
+        if (result.snapshot?.workspace && JSON.stringify(result.snapshot.workspace) !== JSON.stringify(snapshot)) {
+          const merged = fromSavedWorkspace(result.snapshot.workspace);
+          modelRef.current = merged;
+          skipInitialSave.current = true;
+          setModel(merged);
+        }
+        setSaveStatus(result.status === 'pending' ? 'pending' : result.status === 'conflict' ? 'conflict' : 'saved');
+        setSaveError(result.localCacheWarning || '');
       }
     }).catch(error => {
       if (generation !== saveGeneration.current) return;
@@ -213,18 +244,15 @@ function App({ onSignOut, userId }) {
       if (getStorageUser() !== ownerIdRef.current) return;
       revisionRef.current = snapshot.updatedAt;
       const saved = snapshot.workspace;
-      if (saved) setModel({ ...normalizeObjectiveWorkspace({ ...initialWorkspace(), ...saved }),
-        featuredReward: normalizeFeaturedReward(saved.featuredReward),
-        inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
-        audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)),
-        forge: normalizeForgeWorkspace(saved.forge) });
+      if (saved) setModel(fromSavedWorkspace(saved));
       const voice = normalizeAudio(saved?.audio).voice;
       let greeted = false;
       try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
       const hasBankVoice = ['masculine', 'feminine'].some(profile => (voice.bank?.[profile] || []).some(item => item.enabled !== false && (item.audioId || item.cloudPath)));
       const hasVoice = Object.values(voice.recordings).some(Boolean) || Object.values(voice.deviceVoices).some(Boolean) || hasBankVoice;
       if (voice.intro || voice.enabled && hasVoice && voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted)) setEntryOpen(true);
-      setSaveStatus('saved');
+      setSaveStatus(snapshot.source === 'pending' ? 'pending' : snapshot.source === 'device' ? 'device' : 'saved');
+      setSaveError(snapshot.localCacheError ? 'Cloud workspace opened, but this device could not cache a private offline copy: ' + snapshot.localCacheError : '');
       setReady(true);
     }).catch(error => { if (active) { setStorageError(error?.message || 'Your authenticated workspace could not be loaded. Changes have not been saved.'); setSaveStatus('error'); } });
     return () => { active = false; };
@@ -238,8 +266,56 @@ function App({ onSignOut, userId }) {
   }, []);
   useEffect(() => {
     if (!ready) return;
+    if (skipInitialSave.current) { skipInitialSave.current = false; return; }
     enqueueWorkspaceSave(model).catch(() => {});
   }, [model, ready]);
+
+  useEffect(() => {
+    if (!ready) return undefined;
+    let active = true;
+    const reconcile = async () => {
+      if (!active || navigator.onLine === false || !ownerIdRef.current) return;
+      await writes.current.catch(() => {});
+      try {
+        const workspaceResult = await synchronizePendingWorkspace(ownerIdRef.current);
+        const researchResult = await synchronizePendingResearch(ownerIdRef.current);
+        const result = { ...workspaceResult, status: workspaceResult.status === 'conflict' || researchResult.status === 'conflict' ? 'conflict' : workspaceResult.status === 'pending' || researchResult.status === 'pending' ? 'pending' : 'saved',
+          pendingCount: (workspaceResult.pendingCount || 0) + (researchResult.pendingCount || 0) };
+        if (!active || getStorageUser() !== ownerIdRef.current) return;
+        if (researchResult.synchronizedCount > 0) {
+          try {
+            const currentResearch = await readResearch();
+            if (!active || getStorageUser() !== ownerIdRef.current) return;
+            setResearch(currentResearch);
+            setResearchStatus('ready');
+          } catch (researchError) {
+            if (active) setResearchStatus('error');
+          }
+        }
+        if (result.snapshot?.workspace && result.snapshot.updatedAt !== undefined) {
+          revisionRef.current = result.snapshot.updatedAt;
+          const saved = result.snapshot.workspace;
+          const next = fromSavedWorkspace(saved);
+          modelRef.current = next; skipInitialSave.current = true; setModel(next);
+        }
+        setSaveStatus(result.status === 'conflict' ? 'conflict' : result.status === 'pending' ? 'pending' : result.pendingCount ? 'pending' : 'saved');
+        if (result.status === 'pending' && result.error) setSaveError('Changes are saved on this device and will retry when the connection returns.');
+        else if (result.status === 'conflict') setSaveError('Competing device and cloud changes were preserved. Review them in Settings → Device and cloud changes.');
+        else setSaveError('');
+      } catch (error) {
+        if (!active) return;
+        setSaveStatus(error?.code === 'WORKSPACE_CONFLICT' ? 'conflict' : 'error');
+        setSaveError(error?.message || 'Synchronization could not be confirmed. Device changes remain available.');
+      }
+    };
+    const onOnline = () => { reconcile().catch(() => {}); };
+    const onResume = () => { if (document.visibilityState !== 'hidden') reconcile().catch(() => {}); };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    if (navigator.onLine !== false) reconcile().catch(() => {});
+    return () => { active = false; window.removeEventListener('online', onOnline); window.removeEventListener('focus', onResume); document.removeEventListener('visibilitychange', onResume); };
+  }, [ready]);
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -467,8 +543,8 @@ function App({ onSignOut, userId }) {
       </div>
       {ready && saveStatus !== 'loading' && <div className={'workspace-save-status ' + saveStatus} aria-live="polite">
         <span className="workspace-save-dot" aria-hidden="true"/>
-        <span>{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'All changes saved' : saveStatus === 'conflict' ? 'Newer changes detected — this page has not overwritten them' : navigator.onLine === false ? 'Connection interrupted — changes pending' : 'Unable to save — changes pending'}</span>
-        {saveStatus === 'error' && <button type="button" onClick={retryWorkspaceSave}>Retry</button>}
+        <span>{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'All changes saved' : saveStatus === 'device' ? 'Saved on this device' : saveStatus === 'pending' ? (navigator.onLine === false ? 'Offline — changes pending' : 'Saved on this device · synchronizing') : saveStatus === 'conflict' ? 'Conflict detected — both versions preserved' : navigator.onLine === false ? 'Offline — changes pending' : 'Synchronization failed'}</span>
+        {['error','pending'].includes(saveStatus) && <button type="button" onClick={retryWorkspaceSave}>Retry</button>}
         {saveStatus === 'conflict' && <button type="button" onClick={() => setBackupOpen(true)}>Export this copy</button>}
         {saveError && <span className="workspace-save-detail">{saveError}</span>}
       </div>}
@@ -559,14 +635,29 @@ function App({ onSignOut, userId }) {
           <label className="studio-toggle">Cinematic entrance<input type="checkbox" name="intro" defaultChecked={!!model.audio.voice.intro}/></label>
           <button type="button" className="outline-button" onClick={() => { setEditor(null); go('Atmosphere', 'steward'); }}>Welcome voice settings</button>
           <button type="button" className="account-signout" onClick={async () => { try {
-            if (['saving','error','conflict'].includes(saveStatus)) {
-              if (!window.confirm('Some workspace changes are not confirmed as saved. Cancel to export them first, or choose OK to sign out anyway.')) return;
+            if (['saving','error','conflict','pending','device'].includes(saveStatus)) {
+              if (!window.confirm('Some changes are not confirmed in the cloud. Any saved device copy will remain under this account on this device, but will not reach other devices until synchronization succeeds. Sign out anyway?')) return;
             } else await writes.current;
             await onSignOut?.();
           } catch (err) { setStorageError(err?.message || 'Sign out failed.'); } }}>Sign out</button>
           <button type="button" className="outline-button" disabled={!ready || researchStatus !== 'ready'} onClick={() => {
             setEditor(null); setBackupOpen(true);
           }}>Workspace backup and restore</button>
+          <SyncManagement userId={ownerIdRef.current} onResult={async result => {
+            setSaveStatus(result.status === 'conflict' ? 'conflict' : result.status === 'pending' ? 'pending' : result.pendingCount ? 'pending' : 'saved');
+            if (result.researchChanged) {
+              try {
+                const currentResearch = await readResearch();
+                if (getStorageUser() === ownerIdRef.current) { setResearch(currentResearch); setResearchStatus('ready'); }
+              } catch { setResearchStatus('error'); }
+            }
+            if (result.snapshot?.workspace) {
+              revisionRef.current = result.snapshot.updatedAt;
+              const saved = result.snapshot.workspace;
+              const next = fromSavedWorkspace(saved);
+              modelRef.current = next; skipInitialSave.current = true; setModel(next);
+            }
+          }}/>
           <PwaReadinessPanel/>
         </>}
         {type === 'habit' && <Field label="Habit name" name="label" required maxLength={80}/>}
