@@ -18,6 +18,20 @@ function Toggle({ label, checked, onChange }) {
 function Volume({ label, value, onChange }) {
   return <label className="studio-volume"><span>{label}</span><input type="range" min="0" max="100" value={value} onChange={e => onChange(Number(e.target.value))}/><output>{value}%</output></label>;
 }
+function displayTrackMetadata(track) {
+  const name = String(track?.name || 'Untitled track');
+  const artist = String(track?.artist || '').trim();
+  if (artist) return { title: name, artist };
+  const separator = ' — ';
+  const split = name.lastIndexOf(separator);
+  if (split > 0) {
+    const candidate = name.slice(split + separator.length).trim();
+    if (candidate && !/(?:artist|recording|version).*?(?:confirm|choose)|(?:confirm|choose).*?(?:artist|recording|version)/i.test(candidate)) {
+      return { title: name.slice(0, split).trim(), artist: candidate };
+    }
+  }
+  return { title: name, artist: 'Artist not entered' };
+}
 export function AudioDock({ config, update, player, section, go, moreOpen = false }) {
   const [expanded, setExpanded] = useState(false);
   useEffect(() => { if (moreOpen) setExpanded(false); }, [moreOpen]);
@@ -211,8 +225,10 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [search, setSearch] = useState('');
+  const [playlistSearch, setPlaylistSearch] = useState('');
   const [previewingTrack, setPreviewingTrack] = useState('');
   const previousPlayback = useRef(null);
+  const playlistNameInputRef = useRef(null);
   const [profileEditing, setProfileEditing] = useState('');
   const [profileDraft, setProfileDraft] = useState(null);
   const [voices, setVoices] = useState([]);
@@ -225,6 +241,9 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
   }, []);
   const list = config.playlists.find(p => p.id === selected);
   const playlistTrackIds = Array.isArray(list?.trackIds) ? list.trackIds : [];
+  const playlistTracks = playlistTrackIds.map(id => config.tracks.find(track => track.id === id)).filter(Boolean);
+  const hasCompletePlaylistDuration = playlistTrackIds.length > 0 && playlistTracks.length === playlistTrackIds.length && playlistTracks.every(track => Number.isFinite(Number(track.duration)) && Number(track.duration) > 0);
+  const playlistDuration = hasCompletePlaylistDuration ? playlistTracks.reduce((sum, track) => sum + Number(track.duration), 0) : null;
   const patch = values => update(c => ({ ...c, ...values }));
   const voice = values => update(c => ({ ...c, voice: typeof values === 'function' ? values(c.voice) : { ...c.voice, ...values } }));
   function addPlaylist(e) {
@@ -305,39 +324,65 @@ export function AtmosphereStudio({ config, update, persistAudio, player, persona
       </article>;
     })}</div>}
     {tab === 'Music bank' && <MusicBank config={config} update={update} persistAudio={persistAudio} player={player}/>}
-    {tab === 'Playlists' && <section className="studio-card">
+    {tab === 'Playlists' && <section className="studio-card playlist-studio">
       <SectionHeading eyebrow="CURATE AUDIO" title="Playlists"/>
-      <form className="studio-inline" onSubmit={addPlaylist}><input aria-label="New playlist name" placeholder="New playlist name" value={name} onChange={e => setName(e.target.value)} required/>
-        <button className="outline-button"><Plus size={15}/> Create</button></form>
-      <label>Choose playlist{playlistSelect(selected, setSelected)}</label>
-      {!!config.playlists.length && <div className="playlist-overview-grid">{config.playlists.map(playlist => <button type="button" key={playlist.id} className={selected === playlist.id ? 'selected' : ''} onClick={() => setSelected(playlist.id)}>
-        {playlist.cover && <img src={playlist.cover} alt=""/>}<span><strong>{playlist.name}</strong><small>{playlist.trackIds?.length || 0} tracks</small></span>
-      </button>)}</div>}
-      {list && <>{list.cover && <img className="playlist-cover-preview" src={list.cover} alt={list.name + ' cover'}/>}
-        <label>Playlist name<input maxLength="120" value={list.name} onChange={e => update(c => renamePlaylist(c, list.id, e.target.value))}/></label>
-        <label>Description<textarea rows="2" maxLength="1200" value={list.description || ''} onChange={e => update(c => updatePlaylistMetadata(c, list.id, { description: e.target.value }))}/></label>
-        <div className="playlist-cover-actions"><label className="outline-button">{list.cover ? 'Replace cover' : 'Upload cover'}<input type="file" accept="image/*" onChange={choosePlaylistCover}/></label>
-          {list.cover && <button type="button" className="text-link" onClick={() => update(c => updatePlaylistMetadata(c, list.id, { cover: '' }))}>Remove cover</button>}</div>
-        <div className="playlist-order-actions"><button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === 0} onClick={() => movePlaylist(-1)}><ChevronUp size={15}/> Move playlist up</button>
-          <button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === config.playlists.length - 1} onClick={() => movePlaylist(1)}><ChevronDown size={15}/> Move playlist down</button>
-          <button type="button" className="outline-button" onClick={() => { const id = newId(); update(c => duplicatePlaylist(c, selected, id)); setSelected(id); setMessage('Playlist copied. Shared and private audio files were not duplicated.'); }}><Plus size={15}/> Duplicate playlist</button></div>
-        <div className="playlist-picker-heading"><p className="source-note">Select tracks from your sound bank. Playback follows the order shown. Previews use Sound Command and do not add a song to this playlist.</p>
-          {previousPlayback.current && <button type="button" className="text-link" onClick={returnFromPlaylistPreview}>Return to previous playback</button>}</div>
-        <label className="playlist-search">Search tracks<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Title or artist"/></label>
-        <div className="playlist-available-tracks">{config.tracks.filter(track => !search.trim() || [track.name,track.artist].join(' ').toLowerCase().includes(search.trim().toLowerCase())).map(track => <article key={track.id} className="playlist-available-track">
-          <label className="studio-toggle"><span><strong>{track.name}</strong><small>{track.artist || 'Artist not entered'}{Number.isFinite(Number(track.duration)) && Number(track.duration) > 0 ? ' · ' + formatAudioTime(Number(track.duration)) : ''}</small></span>
-            <input type="checkbox" checked={playlistTrackIds.includes(track.id)} onChange={event => update(c => setPlaylistTrack(c, selected, track.id, event.target.checked))}/></label>
-          <button type="button" className="icon-control" disabled={track.hasFile === false} aria-label={(previewingTrack === track.id && player.playing ? 'Pause preview of ' : 'Preview ') + track.name}
-            onClick={() => previewingTrack === track.id && player.playing ? player.pause() : previewPlaylistTrack(track)}>{previewingTrack === track.id && player.playing ? <Pause size={14}/> : <Play size={14}/>}</button>
-        </article>)}</div>
-        <ol className="track-order">{playlistTrackIds.map((id, i) => {
-          const track = config.tracks.find(item => item.id === id);
-          return <li key={id}><span>{track?.name || `Unavailable track · ${id}`}</span>
-            {track ? <><div className="playlist-track-actions"><button type="button" className="icon-control" aria-label={`Play ${track.name} now`} onClick={() => { previousPlayback.current = null; setPreviewingTrack(''); player.playNow?.(id); }}><Play size={14}/></button><button type="button" className="icon-control" aria-label={`Play ${track.name} next`} onClick={() => player.playNext?.(id)}><SkipForward size={14}/></button><button type="button" className="icon-control" aria-label={`Add ${track.name} to queue`} onClick={() => player.addToQueue?.(id)}><ListPlus size={14}/></button><button type="button" className="icon-control" aria-label={`Repeat ${track.name}`} onClick={() => player.repeatTrack?.(id)}><Repeat2 size={14}/></button></div><button type="button" className="icon-control" disabled={!i} aria-label={`Move ${track.name} up`} onClick={() => update(c => movePlaylistTrack(c, selected, id, -1))}><ChevronUp size={15}/></button><button type="button" className="icon-control" disabled={i === playlistTrackIds.length - 1} aria-label={`Move ${track.name} down`} onClick={() => update(c => movePlaylistTrack(c, selected, id, 1))}><ChevronDown size={15}/></button></> : <button type="button" className="icon-control" aria-label="Remove unavailable track from playlist" onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={14}/></button>}
-          </li>;
-        })}</ol>
-        {!playlistTrackIds.length && <p className="empty-state">This playlist is empty. Choose tracks above to build it.</p>}
-        <div className="playlist-order-actions"><button type="button" className="outline-button" onClick={() => { previousPlayback.current = null; setPreviewingTrack(''); player.play(list.id, null, true); }}><Play size={15}/> Play playlist</button><button type="button" className="danger-button" onClick={removePlaylist}><Trash2 size={15}/> Delete playlist</button></div></>}
+      <form className="studio-inline playlist-create-form" onSubmit={addPlaylist}><input aria-label="New playlist name" placeholder="New playlist name" value={name} onChange={e => setName(e.target.value)} required/>
+        <button type="submit" className="outline-button"><Plus size={15}/> Create playlist</button></form>
+      {!!config.playlists.length && <section className="playlist-library-picker" aria-label="Your playlists">
+        <div className="playlist-picker-title"><div><span className="eyebrow">YOUR COLLECTION</span><strong>Choose a playlist</strong></div><label className="playlist-collection-search"><span className="sr-only">Search playlists</span><input type="search" value={playlistSearch} onChange={event => setPlaylistSearch(event.target.value)} placeholder="Filter playlists"/></label></div>
+        <div className="playlist-overview-grid">{config.playlists.filter(playlist => !playlistSearch.trim() || playlist.name.toLowerCase().includes(playlistSearch.trim().toLowerCase())).map(playlist => <button type="button" key={playlist.id} className={'playlist-overview-tile ' + (selected === playlist.id ? 'selected' : '')} aria-pressed={selected === playlist.id} onClick={() => setSelected(playlist.id)}>
+          <span className="playlist-tile-art">{playlist.cover ? <img src={playlist.cover} alt=""/> : <span aria-hidden="true">IMPERIUM</span>}</span><span className="playlist-tile-copy"><strong title={playlist.name}>{playlist.name}</strong><small>{playlist.trackIds?.length || 0} tracks</small></span>
+        </button>)}</div>
+      </section>}
+      {list && <section className="playlist-detail-panel" aria-label={`Edit ${list.name}`}>
+        <header className="playlist-detail-header">
+          <div className="playlist-detail-cover">{list.cover ? <img src={list.cover} alt={list.name + ' cover'}/> : <span aria-hidden="true">IMPERIUM<br/>AUDIO</span>}</div>
+          <div className="playlist-detail-copy"><span className="eyebrow">PLAYLIST EDITOR</span>
+            <label>Playlist name<input ref={playlistNameInputRef} maxLength="120" value={list.name} onChange={e => update(c => renamePlaylist(c, list.id, e.target.value))}/></label>
+            <label>Description<textarea rows="2" maxLength="1200" value={list.description || ''} placeholder="Add a note about this playlist" onChange={e => update(c => updatePlaylistMetadata(c, list.id, { description: e.target.value }))}/></label>
+            <div className="playlist-detail-stats"><span>{playlistTrackIds.length} track{playlistTrackIds.length === 1 ? '' : 's'}</span>{playlistDuration !== null && <span>{formatAudioTime(playlistDuration)} total</span>}</div>
+          </div>
+        </header>
+        <div className="playlist-detail-actions">
+          <button type="button" className="gold-button" disabled={!playlistTrackIds.length} onClick={() => { previousPlayback.current = null; setPreviewingTrack(''); player.play(list.id, null, true); }}><Play size={15}/> Play playlist</button>
+          <button type="button" className="outline-button" onClick={() => playlistNameInputRef.current?.focus()}><Pencil size={14}/> Edit playlist</button>
+          <label className="outline-button playlist-cover-upload">{list.cover ? 'Replace cover' : 'Upload cover'}<input type="file" accept="image/*" onChange={choosePlaylistCover}/></label>
+          {list.cover && <button type="button" className="text-link" onClick={() => update(c => updatePlaylistMetadata(c, list.id, { cover: '' }))}>Remove cover</button>}
+          <button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === 0} aria-label="Move playlist up" onClick={() => movePlaylist(-1)}><ChevronUp size={15}/> Reorder up</button>
+          <button type="button" className="outline-button" disabled={config.playlists.findIndex(p => p.id === selected) === config.playlists.length - 1} aria-label="Move playlist down" onClick={() => movePlaylist(1)}><ChevronDown size={15}/> Reorder down</button>
+          <button type="button" className="outline-button" onClick={() => { const id = newId(); update(c => duplicatePlaylist(c, selected, id)); setSelected(id); setMessage('Playlist copied. Shared and private audio files were not duplicated.'); }}><Plus size={15}/> Duplicate</button>
+          <button type="button" className="danger-button" onClick={removePlaylist}><Trash2 size={15}/> Delete playlist</button>
+        </div>
+        <section className="playlist-current-section" aria-label="Songs in this playlist"><div className="playlist-section-heading"><div><span className="eyebrow">PLAYBACK ORDER</span><h3>In this playlist</h3></div><span>{playlistTrackIds.length} selected</span></div>
+          {previousPlayback.current && <button type="button" className="text-link" onClick={returnFromPlaylistPreview}>Return to previous playback</button>}
+          {!playlistTrackIds.length ? <p className="playlist-empty-state">This playlist is empty. Add songs from the Music Bank below.</p> : <ol className="playlist-current-list">{playlistTrackIds.map((id, i) => {
+            const track = config.tracks.find(item => item.id === id);
+            const isPreviewing = previewingTrack === id;
+            const metadata = track ? displayTrackMetadata(track) : null;
+            return <li key={id} className={'playlist-current-row ' + (isPreviewing ? 'is-previewing ' : '') + (!track ? 'is-unavailable' : '')}>
+              {track ? <><button type="button" className="icon-control playlist-row-preview" disabled={track.hasFile === false} aria-label={isPreviewing && player.playing ? `Pause preview of ${track.name}` : `Preview ${track.name}`} onClick={() => isPreviewing && player.playing ? player.pause() : previewPlaylistTrack(track)}>{isPreviewing && player.playing ? <Pause size={15}/> : <Play size={15}/>}</button>
+                <span className="playlist-row-copy"><strong title={track.name}>{metadata.title}</strong><small>{metadata.artist}{isPreviewing && <em> · Now previewing</em>}</small></span>
+                <span className="playlist-row-duration">{Number.isFinite(Number(track.duration)) && Number(track.duration) > 0 ? formatAudioTime(Number(track.duration)) : '—'}</span>
+                <div className="playlist-row-actions"><details className="playlist-row-menu"><summary aria-label={`More actions for ${track.name}`} title="More track actions">•••</summary><div className="playlist-row-menu-content"><button type="button" onClick={() => { previousPlayback.current = null; setPreviewingTrack(''); player.playNow?.(id); }}><Play size={14}/> Play now</button><button type="button" onClick={() => player.playNext?.(id)}><SkipForward size={14}/> Play next</button><button type="button" onClick={() => player.addToQueue?.(id)}><ListPlus size={14}/> Add to queue</button><button type="button" onClick={() => player.repeatTrack?.(id)}><Repeat2 size={14}/> Repeat this song</button></div></details><button type="button" className="icon-control" aria-label={`Move ${track.name} up`} disabled={!i} onClick={() => update(c => movePlaylistTrack(c, selected, id, -1))}><ChevronUp size={15}/></button><button type="button" className="icon-control" aria-label={`Move ${track.name} down`} disabled={i === playlistTrackIds.length - 1} onClick={() => update(c => movePlaylistTrack(c, selected, id, 1))}><ChevronDown size={15}/></button><button type="button" className="icon-control playlist-row-remove" aria-label={`Remove ${track.name} from playlist`} onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={15}/></button></div>
+              </> : <><span className="playlist-row-copy"><strong>Unavailable track</strong><small>The song is no longer present in this Music Bank.</small></span><button type="button" className="icon-control playlist-row-remove" aria-label="Remove unavailable track from playlist" onClick={() => update(c => setPlaylistTrack(c, selected, id, false))}><X size={15}/></button></>}
+            </li>;
+          })}</ol>}
+        </section>
+        <section className="playlist-library-section" aria-label="Available Music Bank songs"><div className="playlist-section-heading"><div><span className="eyebrow">MUSIC BANK</span><h3>Available songs</h3></div><span>{config.tracks.length} tracks</span></div>
+          <label className="playlist-search">Search by title or artist<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search Music Bank"/></label>
+          <div className="playlist-available-tracks">{config.tracks.filter(track => !search.trim() || [track.name,track.artist].join(' ').toLowerCase().includes(search.trim().toLowerCase())).map(track => {
+            const isSelected = playlistTrackIds.includes(track.id);
+            const isPreviewing = previewingTrack === track.id;
+            const metadata = displayTrackMetadata(track);
+            return <article key={track.id} className={'playlist-available-track ' + (isSelected ? 'is-selected' : '') + (isPreviewing ? ' is-previewing' : '')}>
+              <button type="button" className="icon-control playlist-row-preview" disabled={track.hasFile === false} aria-label={isPreviewing && player.playing ? `Pause preview of ${track.name}` : `Preview ${track.name}`} onClick={() => isPreviewing && player.playing ? player.pause() : previewPlaylistTrack(track)}>{isPreviewing && player.playing ? <Pause size={15}/> : <Play size={15}/>}</button>
+              <span className="playlist-row-copy"><strong title={track.name}>{metadata.title}</strong><small>{metadata.artist}{isPreviewing && <em> · Now previewing</em>}</small></span>
+              <span className="playlist-row-duration" aria-label={Number(track.duration) > 0 ? 'Track duration' : 'Duration unavailable'}>{Number.isFinite(Number(track.duration)) && Number(track.duration) > 0 ? formatAudioTime(Number(track.duration)) : '—'}</span>
+              <button type="button" className={'playlist-selection-button ' + (isSelected ? 'selected' : '')} aria-pressed={isSelected} onClick={() => update(c => setPlaylistTrack(c, selected, track.id, !isSelected))}>{isSelected ? <><Check size={14}/> Added</> : <><Plus size={14}/> Add</>}</button>
+            </article>;
+          })}{!config.tracks.length && <p className="playlist-empty-state">Your Music Bank is empty. Add audio in Music Bank to build a playlist.</p>}</div>
+        </section>
+      </section>}
     </section>}
     {tab === 'Automation' && <div className="studio-grid">
       <section className="studio-card"><h2>Playback settings</h2>
