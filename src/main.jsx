@@ -3,7 +3,9 @@ import { AuthGate } from './AuthGate.jsx';
 import { createRoot } from 'react-dom/client';
 import { Menu, Settings, ChevronRight, X, Search, SlidersHorizontal, Compass } from 'lucide-react';
 import { initialHabits, quotes, dayKey } from './data';
-import { createDefaultPersonalCode } from './philosophyModel.js';
+import { createDefaultPersonalCode, normalizePersonalCode } from './philosophyModel.js';
+import { aureaDateParts, aureaScheduleState, aureaTimeZone, defaultAureaConfig, markAureaRevealed, normalizeAureaConfig, recordAureaHistory, removeAureaHistoryEntry, selectAureaDailyCode, selectAureaVoiceProfile } from './aureaModel.js';
+import { AureaRitual } from './Aurea.jsx';
 import { createDefaultFinancialTrackers, createDefaultGoals, createDefaultPillars, moveGoal, movePillar, moveUnassignedGoal, normalizeObjectiveWorkspace, removeFinancialTracker, removeGoal, removePillar, upsertFinancialTracker, upsertGoal, upsertPillar } from './objectiveModel.js';
 import { setHabitCompletion } from './habitModel';
 import { legacyData, readWorkspaceSnapshot, saveWorkspaceDurably, synchronizePendingWorkspace, synchronizePendingResearch, getStorageUser } from './storage';
@@ -48,6 +50,7 @@ import './layout.css';
 import './imperium.css';
 import './extensions.css';
 import './experience.css';
+import './aurea.css';
 import './cinematic.css';
 import './command-system.css';
 import './personalization.css';
@@ -64,6 +67,7 @@ function initialWorkspace() {
     habits: initialHabits, history: {}, trades: [], reviews: {}, milestones: [],
     reading: {}, archetypeImages: {}, inspirations: createDefaultInspirations(themes), featuredReward: createDefaultFeaturedReward(), forge: createForgeWorkspace(),
     teslaNotes: [], audio: defaultAudio(), appearance: { reducedEffects: false },
+    aurea: normalizeAureaConfig(defaultAureaConfig),
     journal: old.journal.map((item, i) => ({ ...item, id: 'legacy-journal-' + i })),
     board: [
       ...quotes.slice(0, 3).map(([quote], i) => ({ id: 'quote-' + i, title: 'Personal code', quote, picture: '' })),
@@ -139,6 +143,8 @@ function App({ onSignOut, userId }) {
   const [backupOpen, setBackupOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
+  const [aureaOpen, setAureaOpen] = useState(false);
+  const [aureaLaunch, setAureaLaunch] = useState(null);
   const [entering, setEntering] = useState(false);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [zoneSection, setZoneSection] = useState('Trading journal');
@@ -149,6 +155,7 @@ function App({ onSignOut, userId }) {
   const saveGeneration = useRef(0);
   const lastQueuedModel = useRef(null);
   const lastQueuedPromise = useRef(null);
+  const aureaAutoAttempted = useRef('');
   const skipInitialSave = useRef(true);
   const modelRef = useRef(model);
   modelRef.current = model;
@@ -159,7 +166,7 @@ function App({ onSignOut, userId }) {
       featuredReward: normalizeFeaturedReward(saved.featuredReward),
       inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
       audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)),
-      forge: normalizeForgeWorkspace(saved.forge) };
+      forge: normalizeForgeWorkspace(saved.forge), aurea: normalizeAureaConfig(saved.aurea) };
   }
   const section = page === 'Trading zone' ? zoneSection : page;
   const greetingSessionKey = 'imperium-voice-played:' + (getStorageUser() || 'authenticated');
@@ -252,7 +259,8 @@ function App({ onSignOut, userId }) {
       try { greeted = sessionStorage.getItem(greetingSessionKey) === 'yes'; } catch {}
       const hasBankVoice = ['masculine', 'feminine'].some(profile => (voice.bank?.[profile] || []).some(item => item.enabled !== false && (item.audioId || item.cloudPath)));
       const hasVoice = Object.values(voice.recordings).some(Boolean) || Object.values(voice.deviceVoices).some(Boolean) || hasBankVoice;
-      if (voice.intro || voice.enabled && hasVoice && voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted)) setEntryOpen(true);
+      const aureaDue = aureaScheduleState(saved?.aurea, new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone).due;
+      if (!aureaDue && (voice.intro || voice.enabled && hasVoice && voice.frequency !== 'manual' && (voice.frequency === 'visit' || !greeted))) setEntryOpen(true);
       setSaveStatus(snapshot.source === 'pending' ? 'pending' : snapshot.source === 'device' ? 'device' : 'saved');
       setSaveError(snapshot.localCacheError ? 'Cloud workspace opened, but this device could not cache a private offline copy: ' + snapshot.localCacheError : '');
       setReady(true);
@@ -456,7 +464,7 @@ function App({ onSignOut, userId }) {
     player.stop();
     const restored = { ...normalizeObjectiveWorkspace({ ...initialWorkspace(), ...workspace }), featuredReward: normalizeFeaturedReward(workspace.featuredReward),
       inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio),
-      forge: normalizeForgeWorkspace(workspace.forge) };
+      forge: normalizeForgeWorkspace(workspace.forge), aurea: normalizeAureaConfig(workspace.aurea) };
     const result = await restoreWorkspace(restored, records, audioFiles, { userId: ownerIdRef.current, expectedUpdatedAt: revisionRef.current, onProgress });
     revisionRef.current = result.updatedAt;
     setModel(restored);
@@ -471,6 +479,100 @@ function App({ onSignOut, userId }) {
     setModel(next);
     return enqueueWorkspaceSave(next);
   }
+  function startAurea({ preview = false, historyEntry = null } = {}) {
+    const current = modelRef.current;
+    const activeWorkout = (current.forge?.sessions || []).some(session => session.status === 'active');
+    if (current.audio.nocturne?.sessionActive || player.playing || player.voicePlaying || activeWorkout || editor || backupOpen || commandOpen) {
+      player.setNotice('AUREA waits until the active workout, form, backup, command panel, music, voice, or Nocturne session is finished.');
+      return;
+    }
+    const config = normalizeAureaConfig(current.aurea);
+    const timezone = aureaTimeZone(config, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const dayKey = historyEntry?.dayKey || aureaDateParts(new Date(), timezone).dayKey;
+    const existingHistory = historyEntry || config.history.find(entry => entry.dayKey === dayKey) || null;
+    if (existingHistory && !config.replayAllowed) {
+      player.setNotice('Replay is disabled in AUREA preferences.');
+      return;
+    }
+    const selection = existingHistory
+      ? { dayKey, codeId: existingHistory.codeId || existingHistory.snapshot?.id || '', snapshot: existingHistory.snapshot || null, method: config.rotationMethod, selectedAt: existingHistory.startedAt || existingHistory.at || '', revealedAt: existingHistory.revealedAt || (['revealed','completed'].includes(existingHistory.status) ? existingHistory.at : ''), provisional: false }
+      : selectAureaDailyCode(config, normalizePersonalCode(current.personalCode), ownerIdRef.current, dayKey, { provisional: navigator.onLine === false });
+    const replay = Boolean(historyEntry || existingHistory && ['completed','skipped'].includes(existingHistory.status));
+    if (!preview && !replay) {
+      const nextAurea = recordAureaHistory({ ...config, dailySelection: selection }, { dayKey, status: 'started', selection });
+      updateWorkspace({ ...current, aurea: nextAurea });
+    }
+    const voice = selectAureaVoiceProfile(config, current.audio.voice, ownerIdRef.current, dayKey);
+    setAureaLaunch({ dayKey, selection, replay, preview, defaultVoiceProfile: voice });
+    setEntryOpen(false);
+    setAureaOpen(true);
+  }
+  function chooseAureaCode(codeId) {
+    const current = modelRef.current;
+    const config = normalizeAureaConfig(current.aurea);
+    const dayKey = aureaLaunch?.dayKey || aureaDateParts(new Date(), aureaTimeZone(config, Intl.DateTimeFormat().resolvedOptions().timeZone)).dayKey;
+    const selection = selectAureaDailyCode(config, normalizePersonalCode(current.personalCode), ownerIdRef.current, dayKey,
+      { codeId, provisional: navigator.onLine === false });
+    updateWorkspace(workspace => ({ ...workspace, aurea: { ...normalizeAureaConfig(workspace.aurea), dailySelection: selection } }));
+    setAureaLaunch(currentLaunch => currentLaunch ? { ...currentLaunch, selection } : currentLaunch);
+    return selection;
+  }
+  function revealAurea(selection) {
+    if (!aureaLaunch || aureaLaunch.preview || aureaLaunch.replay) return;
+    const current = modelRef.current;
+    const config = markAureaRevealed(normalizeAureaConfig(current.aurea), aureaLaunch.dayKey, selection || aureaLaunch.selection);
+    const nextAurea = recordAureaHistory(config, { dayKey: aureaLaunch.dayKey, status: 'revealed', selection: config.dailySelection });
+    updateWorkspace({ ...current, aurea: nextAurea });
+    setAureaLaunch(launch => launch ? { ...launch, selection: config.dailySelection } : launch);
+  }
+  function skipAurea() {
+    if (aureaLaunch && !aureaLaunch.preview && !aureaLaunch.replay) {
+      const current = modelRef.current;
+      const nextAurea = recordAureaHistory(normalizeAureaConfig(current.aurea), { dayKey: aureaLaunch.dayKey, status: 'skipped', selection: aureaLaunch.selection });
+      updateWorkspace({ ...current, aurea: nextAurea });
+    }
+    player.stopVoice(); setAureaOpen(false); setAureaLaunch(null);
+  }
+  function completeAurea(destination) {
+    if (aureaLaunch && !aureaLaunch.preview && !aureaLaunch.replay) {
+      const current = modelRef.current;
+      const nextAurea = recordAureaHistory(normalizeAureaConfig(current.aurea), { dayKey: aureaLaunch.dayKey, status: 'completed', selection: aureaLaunch.selection });
+      updateWorkspace({ ...current, aurea: nextAurea });
+    }
+    player.stopVoice(); setAureaOpen(false); setAureaLaunch(null);
+    go(destination === 'Overview' ? 'Overview' : destination || 'Overview');
+  }
+  function removeAureaHistory(dayKey) {
+    updateWorkspace(current => ({ ...current, aurea: removeAureaHistoryEntry(current.aurea, dayKey) }));
+  }
+  function playAureaVoice(profile, recordingId, volume) {
+    const current = modelRef.current;
+    const voice = current.audio.voice;
+    if (!voice.enabled || voice.silent || current.audio.muted || current.audio.silent) {
+      player.setNotice('Voice playback is disabled in Atmosphere preferences. You can continue silently.');
+      return false;
+    }
+    const chosen = profile === 'feminine' ? 'feminine' : 'masculine';
+    let selectedId = recordingId || '';
+    if (!selectedId) {
+      const rotation = selectStewardRecording(voice, chosen, aureaLaunch?.dayKey || localCalendarDay());
+      selectedId = rotation.recording?.id || '';
+      if (rotation.recording) updateAudio(audio => ({ ...audio, voice: { ...audio.voice, rotationState: rotation.rotationState } }));
+    }
+    return player.speak('welcome', { profile: chosen, recordingId: selectedId, volume: Math.max(0, Math.min(100, Number(volume) || 0)) });
+  }
+  useEffect(() => {
+    if (!ready) return;
+    const config = normalizeAureaConfig(model.aurea);
+    const status = aureaScheduleState(config, new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+    if (!status.due) return;
+    const attemptKey = `${ownerIdRef.current || 'account'}:${status.dayKey}`;
+    if (aureaAutoAttempted.current === attemptKey) return;
+    aureaAutoAttempted.current = attemptKey;
+    const activeWorkout = (model.forge?.sessions || []).some(session => session.status === 'active');
+    const blocked = Boolean(editor || backupOpen || commandOpen || entryOpen || activeWorkout || model.audio.nocturne?.sessionActive || player.playing || player.voicePlaying);
+    if (!blocked) startAurea();
+  }, [ready, model.aurea, model.forge, model.audio, editor, backupOpen, commandOpen, entryOpen, player.playing, player.voicePlaying]);
   async function saveWorkspaceChanges() {
     if (!ready) throw new Error('Wait for the authenticated workspace to finish loading.');
     if (getStorageUser() !== ownerIdRef.current) throw new Error('The authenticated account changed. Reopen this workspace before saving.');
@@ -542,7 +644,7 @@ function App({ onSignOut, userId }) {
     inspiration: id ? 'Edit personal inspiration' : 'Add personal inspiration', 'tesla-note': id ? 'Edit Tesla note' : 'New Tesla note' };
   const boardPosition = type === 'board' && id ? model.board.findIndex(entry => entry.id === id) : -1;
   const content = { model, go, open, updateModel: updateWorkspace };
-  const ambientPage = page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page;
+  const ambientPage = aureaOpen ? 'AUREA' : page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page;
   const desktopAppearance = appearanceFor(personal, ambientPage);
   const mobileAppearance = appearanceFor(personal, ambientPage, { mobile: true });
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}
@@ -573,8 +675,11 @@ function App({ onSignOut, userId }) {
       {ready && <RecoveryBoundary label="Atmosphere player" navigationLabel="Open Atmosphere" onNavigate={() => go('Atmosphere')}><AudioDock config={model.audio} update={updateAudio} player={player} section={section} go={go} moreOpen={more}/></RecoveryBoundary>}
       {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
       {!ready && !storageError ? <p className="empty-state loading-workspace">Opening your workspace…</p> : <RecoveryBoundary key={page} label={page === 'Atmosphere' ? 'Atmosphere and playlists' : page} onNavigate={() => { setMore(false); go('Overview'); }}><div className="page-content page-enter">
-        {page === 'Home' && <PersonalHome prefs={personal} model={model} go={go}/>}
-        {page === 'Personalization' && <PersonalizationView prefs={personal} update={updatePersonal} reduced={reduced} onSaveChanges={saveWorkspaceChanges}/>}
+        {page === 'Home' && <PersonalHome prefs={personal} model={model} go={go} onStartAurea={() => startAurea()}/>}
+        {page === 'Personalization' && <PersonalizationView prefs={personal} update={updatePersonal} reduced={reduced} onSaveChanges={saveWorkspaceChanges}
+          aurea={model.aurea} aureaCodes={normalizePersonalCode(model.personalCode)} audioVoice={model.audio.voice}
+          onUpdateAurea={change => updateWorkspace(current => ({ ...current, aurea: normalizeAureaConfig(typeof change === 'function' ? change(current.aurea) : { ...normalizeAureaConfig(current.aurea), ...change }) }))}
+          onPreviewAurea={() => startAurea({ preview: true })} onReplayAureaHistory={entry => startAurea({ historyEntry: entry })} onRemoveAureaHistory={removeAureaHistory}/>}
         {page === 'Overview' && <CommandDashboard {...content} personal={personal}/>}
         {page === 'Goal pillars' && <GoalsView {...content} selected={selected} setSelected={setSelected}/>}
         {page === 'Habits' && <HabitsView {...content}/>}
@@ -615,6 +720,10 @@ function App({ onSignOut, userId }) {
     {commandOpen && <CommandBar items={navGroups} go={go} onClose={() => setCommandOpen(false)}/>}
     {entryOpen && <StewardEntry config={model.audio} theme={personal.theme} emblem={<PersonalEmblem theme={personal.theme} size={64}/>} reduced={reduced} entering={entering} voicePlaying={player.voicePlaying} onStopVoice={player.stopVoice}
       onEnter={(music, selection) => finishEntry(true, music, selection)} onSkip={() => finishEntry(false)}/>}
+    {aureaOpen && aureaLaunch && <AureaRitual config={model.aurea} selection={aureaLaunch.selection} codes={normalizePersonalCode(model.personalCode)} name={model.name}
+      theme={personal.theme} defaultVoiceProfile={aureaLaunch.defaultVoiceProfile} reduced={reduced || ['minimal','instant','disabled'].includes(model.aurea?.mode)} replay={aureaLaunch.replay}
+      playerNotice={player.notice} voicePlaying={player.voicePlaying} onPlayVoice={playAureaVoice} onStopVoice={player.stopVoice} onChooseCode={chooseAureaCode}
+      onReveal={revealAurea} onComplete={completeAurea} onSkip={skipAurea} onClose={skipAurea}/>}
     <NightDisplay config={model.audio} player={player} theme={personal.theme} name={model.name}
       onExitDisplay={() => updateAudio(current => ({ ...current, nocturne: { ...current.nocturne, display: 'none' } }))}/>
     {editor && <Editor key={type + ':' + (id || 'new')} title={titles[type]} className={type === 'trade' ? 'trade-editor' : type === 'settings' ? 'settings-editor' : ''} saveLabel={type === 'settings' ? 'Save changes' : 'Save'} onClose={() => setEditor(null)} onSave={save}

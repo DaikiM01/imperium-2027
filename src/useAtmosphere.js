@@ -322,7 +322,8 @@ export function useAtmosphere(config, section, ready, updateAudio = () => {}) {
     const trackId = stateRef.current.track;
     const duck = () => { voiceDucking.current = true; setVoicePlaying(true); if (playingRef.current) engine.volume = volumeFor(trackId); };
     const restore = () => { voiceDucking.current = false; setVoicePlaying(false); if (playingRef.current && stateRef.current.track === trackId) engine.volume = volumeFor(trackId); };
-    const voice = options.profile ? { ...c.voice, profile: options.profile } : c.voice;
+    const voice = { ...c.voice, ...(options.profile ? { profile: options.profile } : {}),
+      ...(Number.isFinite(Number(options.volume)) ? { volume: Math.max(0, Math.min(100, Number(options.volume))) } : {}) };
     return playSteward(voice, context, c.volume / 100, setNotice, { onStart: duck, onEnd: restore }, { recordingId: options.recordingId });
   }, [volumeFor]);
   const stopVoice = useCallback(() => { stopSteward(); setVoicePlaying(false); }, []);

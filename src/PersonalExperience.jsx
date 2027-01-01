@@ -8,6 +8,7 @@ import { Laurel } from './ImperialArt';
 import { moveInspiration, normalizeInspirations } from './visionBoardModel.js';
 import { SaveChangesButton } from './PwaFoundation.jsx';
 import { ImperialWallpaperGallery } from './ImperialWallpaperGallery.jsx';
+import { AureaSettings } from './Aurea.jsx';
 
 export function PhoenixMark({size = 48}) {
   return <svg width={size} height={size} viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -82,7 +83,7 @@ export function AmbientBackground({prefs, page, reduced}) {
     <div className="ambient-shade"/><div className="ambient-overlay"/>
   </div>;
 }
-export function PersonalHome({prefs, go, model}) {
+export function PersonalHome({prefs, go, model, onStartAurea}) {
   const [now, setNow] = useState(() => new Date());
   const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
@@ -109,12 +110,13 @@ export function PersonalHome({prefs, go, model}) {
       <p>{themes[prefs.theme].subtitle}</p>
       <div className="home-quotes">{quotes.map(q => <blockquote key={q.id}>“{q.text}”<small>{q.credit}</small></blockquote>)}</div>
       <div className="home-actions"><button className="gold-button" onClick={() => go('Overview')}>Enter dashboard <ArrowRight size={17}/></button>
-        <button className="outline-button" onClick={() => go('Habits')}>Daily priorities <ArrowUpRight size={15}/></button></div>
+        <button className="outline-button" onClick={() => go('Habits')}>Daily priorities <ArrowUpRight size={15}/></button>
+        <button className="home-aurea-link" type="button" onClick={onStartAurea}><Laurel size={15}/> AUREA · Morning ritual</button></div>
       {next && <div className="home-next"><Clock size={14}/> Next practice · {next.label}</div>}
     </div>
   </section>;
 }
-export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
+export function PersonalizationView({prefs, update, reduced, onSaveChanges, aurea, aureaCodes = [], audioVoice, onUpdateAurea, onPreviewAurea, onReplayAureaHistory, onRemoveAureaHistory}) {
   const [section, setSection] = useState('Home');
   const [mobileAssignment, setMobileAssignment] = useState(false);
   const [appearanceTarget, setAppearanceTarget] = useState('desktop');
@@ -303,6 +305,8 @@ export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
       <label className="personal-slider">Motion intensity<input type="range" min="0" max="100" value={prefs.motion} onChange={event => patch({motion:Number(event.target.value)})}/><span>{prefs.motion}%</span></label>
     </section>
     <ImperialWallpaperGallery gallery={prefs.gallery}/>
+    <AureaSettings value={aurea} codes={aureaCodes} personalName={prefs.name} theme={prefs.theme} voice={audioVoice} reduced={reduced}
+      onChange={onUpdateAurea} onPreview={onPreviewAurea} onReplayHistory={onReplayAureaHistory} onRemoveHistory={onRemoveAureaHistory} onSaveChanges={onSaveChanges}/>
     <section className="panel"><div className="eyebrow">MOBILE ASCENSION</div><h2>Bottom navigation</h2>
       <p>Home and More stay available. Choose and order the three shortcuts between them.</p>
       <div className="mobile-nav-customizer">{prefs.mobileNav.map((destination,index) => <div className="mobile-nav-custom-row" key={index}>
