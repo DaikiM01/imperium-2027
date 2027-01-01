@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Search, Command, X, Layers3, Sparkles, Settings, Moon } from 'lucide-react';
+import { ChevronDown, Search, Command, X, Layers3, Sparkles, Settings, Moon, CalendarClock } from 'lucide-react';
 import { Laurel } from './ImperialArt';
 import { PersonalEmblem } from './PersonalExperience';
 
@@ -8,6 +8,7 @@ export const navigationGroups = [
   { title: 'Nocturne', range: [6, 7] },
   { title: 'Reflection & vision', range: [7, 11] },
   { title: 'Inspiration & learning', range: [11, 15] },
+  { title: 'The Imperial Day', range: [15, 16] },
 ];
 export function railGroupAction(group) {
   return group.length === 1 ? { kind: 'navigate', label: group[0][0] } : { kind: 'toggle' };
@@ -29,7 +30,7 @@ export function CommandRail({ items, page, go, open, name, theme }) {
       {[...items.slice(0, 6)].map(([label, Icon]) => <button key={label} data-label={label} aria-label={label} aria-current={page === label ? 'page' : undefined}
         className={'rail-button ' + (page === label ? 'active' : '')} onClick={() => select(label)}><Icon size={20}/></button>)}
       <div className="rail-rule"/>
-      {[{ title: 'Nocturne', range: [6, 7], Icon: Moon }, { title: 'Reflection & vision', range: [7, 11], Icon: Layers3 }, { title: 'Inspiration & learning', range: [11, 15], Icon: Sparkles }].map(({ title, range, Icon }) => {
+      {[{ title: 'Nocturne', range: [6, 7], Icon: Moon }, { title: 'Reflection & vision', range: [7, 11], Icon: Layers3 }, { title: 'Inspiration & learning', range: [11, 15], Icon: Sparkles }, { title: 'The Imperial Day', range: [15, 16], Icon: CalendarClock }].map(({ title, range, Icon }) => {
         const group = items.slice(...range);
         const action = railGroupAction(group);
         return <div className="rail-group" key={title}>

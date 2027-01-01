@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   ArrowUpRight, Plus, Pencil, Check, Flame, Coins, Landmark, Heart, Activity,
   Brain, BookOpen, Wallet, ChartNoAxesCombined, CalendarDays, Trophy, Image,
-  ScrollText, Compass, Quote, Library, FlaskConical, Users, AudioLines,
+  ScrollText, Compass, Quote, Library, FlaskConical, Users, AudioLines, CalendarClock,
   ChevronUp, ChevronDown, Trash2, Dumbbell, Moon, Target, Star, Shield,
 } from 'lucide-react';
 import { quotes, dayKey, streak, goalProgress, formatMoney, periodKey } from './data';
@@ -23,7 +23,7 @@ export const navGroups = [
   ['Overview', Compass], ['Goal pillars', Laurel], ['Habits', Activity],
   ['The Forge', Dumbbell], ['Trading zone', ChartNoAxesCombined], ['Personal journal', BookOpen], ['Nocturne', Moon],
   ['Reviews', CalendarDays], ['Vision board', Image], ['Achievements', Trophy], ['Philosophy', ScrollText],
-  ['The Library', Library], ['The Archetypes', Users], ['The Mind of Tesla', FlaskConical], ['Atmosphere', AudioLines],
+  ['The Library', Library], ['The Archetypes', Users], ['The Mind of Tesla', FlaskConical], ['Atmosphere', AudioLines], ['Imperial day', CalendarClock],
 ];
 export function SectionHeading({ eyebrow, title, action }) {
   return <div className="section-heading"><div><div className="eyebrow">{eyebrow}</div><h2>{title}</h2></div>{action}</div>;
@@ -154,7 +154,7 @@ export function JournalView({ model, open, updateModel, trading = false }) {
     {trading && <RealizedChart trades={model.trades}/>}
     {!list.length && <Empty>No entries yet. Add your first {trading ? 'trade record' : 'reflection'}.</Empty>}
     <div className="entry-list">{list.map(item => <article className="entry-card" key={item.id}>
-      <div className="tracker-top"><div className="eyebrow">{item.date || 'Previous entry'}</div><div className="journal-trade-actions"><button className="small-icon" aria-label="Edit entry" onClick={() => open(trading ? 'trade' : 'journal', item.id)}><Pencil size={15}/></button>{!trading && <button type="button" className="small-icon danger" aria-label="Delete journal entry" onClick={() => { if (window.confirm('Delete this personal journal entry?')) updateModel?.(current => ({ ...current, journal: (current.journal || []).filter(entry => entry.id !== item.id) })); }}><Trash2 size={15}/></button>}</div></div>
+      <div className="tracker-top"><div className="eyebrow">{item.kind === 'memento' ? `MEMENTO · ${item.date || ''}` : item.date || 'Previous entry'}</div><div className="journal-trade-actions"><button className="small-icon" aria-label="Edit entry" onClick={() => open(trading ? 'trade' : 'journal', item.id)}><Pencil size={15}/></button>{!trading && <button type="button" className="small-icon danger" aria-label="Delete journal entry" onClick={() => { if (window.confirm(item.kind === 'memento' ? 'Delete this MEMENTO reflection and its ritual history?' : 'Delete this personal journal entry?')) updateModel?.(current => ({ ...current, journal: (current.journal || []).filter(entry => entry.id !== item.id), ...(item.kind === 'memento' ? { imperialDay: { ...(current.imperialDay || {}), memento: { ...(current.imperialDay?.memento || {}), history: (current.imperialDay?.memento?.history || []).filter(record => record.dayKey !== (item.mementoDay || item.date)) } } } : {}) })); }}><Trash2 size={15}/></button>}</div></div>
       {trading && <><h3>{item.title || 'Trade record'}</h3><div className="entry-tags"><span>Realized P/L: {item.pnl === null || item.pnl === '' ? 'Not entered' : formatMoney(Number(item.pnl))}</span><span>Emotion: {item.emotion || 'Not entered'}</span></div></>}
       {item.text && <p>{item.text}</p>}{item.lessons && <p><strong>Lessons:</strong> {item.lessons}</p>}
       {item.picture && <img className="entry-image" src={item.picture} alt="Trade screenshot"/>}

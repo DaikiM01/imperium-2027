@@ -29,7 +29,7 @@ export function AureaSettings({ value, codes = [], personalName = '', theme = 'c
   const setDay = (day, enabled) => patch({ days: enabled ? [...new Set([...config.days, day])].sort((a,b) => a-b) : config.days.length > 1 ? config.days.filter(value => value !== day) : config.days });
   const setNotificationDay = (day, enabled) => patchNotification({ days: enabled ? [...new Set([...config.notification.days, day])].sort((a,b) => a-b) : config.notification.days.length > 1 ? config.notification.days.filter(value => value !== day) : config.notification.days });
   const updateIds = (field, id, enabled) => patch({ [field]: enabled ? [...new Set([...config[field], id])] : config[field].filter(value => value !== id) });
-  return <section className="panel aurea-settings" aria-labelledby="aurea-settings-title">
+  return <section className="panel aurea-settings" id="aurea-settings" aria-labelledby="aurea-settings-title">
     <div className="aurea-settings-heading"><div><span className="eyebrow">AUREA · THE AWAKENING</span><h2 id="aurea-settings-title">Your morning ritual</h2><p>Use the Personal Code entries already saved in this account.</p></div><AureaEmblem theme={theme} size={36}/></div>
     <label className="studio-toggle aurea-enable"><span><strong>Enable AUREA</strong><small>Optional in-app ritual. It never runs when IMPERIUM is closed.</small></span><input type="checkbox" checked={config.enabled} onChange={event => patch({ enabled: event.target.checked })}/></label>
     <div className="aurea-setting-grid">

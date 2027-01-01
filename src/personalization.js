@@ -29,7 +29,7 @@ export const themes = {
     quotes: [{text:'Rise with purpose after adversity.', credit:'IMPERIUM theme maxim'}],
   },
 };
-export const backgroundSections = ['Home','Overview','Habits','The Forge','Trading zone','Infinite Sequence','Academy','Personal journal','Vision board','Reviews','Achievements','Philosophy','The Library','The Archetypes','The Mind of Tesla','AUREA','Nocturne','Atmosphere'];
+export const backgroundSections = ['Home','Overview','Habits','The Forge','Trading zone','Infinite Sequence','Academy','Personal journal','Vision board','Reviews','Achievements','Philosophy','The Library','The Archetypes','The Mind of Tesla','AUREA','MEMENTO','Nocturne','Atmosphere'];
 export const mobileNavigationChoices = ['Habits','The Forge','Trading zone','Personal journal','Goal pillars','Infinite Sequence','Academy','Reviews','Vision board','Philosophy','The Library','The Archetypes','The Mind of Tesla','Nocturne','Atmosphere'];
 export const defaultMobileNavigation = ['Habits','The Forge','Trading zone'];
 export const quickRecordChoices = [

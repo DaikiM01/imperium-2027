@@ -45,6 +45,8 @@ import { AcademyErrorBoundary } from './AcademyErrorBoundary.jsx';
 import { RecoveryBoundary } from './RecoveryBoundary.jsx';
 import { PwaReadinessPanel, PwaUpdateSettingsPanel, SaveChangesButton, usePwaUpdateStatus } from './PwaFoundation.jsx';
 import { SyncManagement } from './SyncManagement.jsx';
+import { ImperialDay } from './ImperialDay.jsx';
+import { defaultImperialDayConfig, normalizeImperialDayConfig, notificationDestination } from './imperialDayModel.js';
 import './styles.css';
 import './layout.css';
 import './imperium.css';
@@ -68,6 +70,7 @@ function initialWorkspace() {
     reading: {}, archetypeImages: {}, inspirations: createDefaultInspirations(themes), featuredReward: createDefaultFeaturedReward(), forge: createForgeWorkspace(),
     teslaNotes: [], audio: defaultAudio(), appearance: { reducedEffects: false },
     aurea: normalizeAureaConfig(defaultAureaConfig),
+    imperialDay: defaultImperialDayConfig(),
     journal: old.journal.map((item, i) => ({ ...item, id: 'legacy-journal-' + i })),
     board: [
       ...quotes.slice(0, 3).map(([quote], i) => ({ id: 'quote-' + i, title: 'Personal code', quote, picture: '' })),
@@ -129,13 +132,15 @@ function SharedMusicCatalogSync({ ready, userId, audio, persistAudio }) {
 }
 function App({ onSignOut, userId }) {
   const pwaUpdate = usePwaUpdateStatus();
+  const initialPushDestination = new URLSearchParams(window.location.search).get('imperiumDestination');
+  const initialPushRoute = initialPushDestination ? notificationDestination(initialPushDestination) : '';
   const [model, setModel] = useState(initialWorkspace);
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [saveStatus, setSaveStatus] = useState('loading');
   const [saveError, setSaveError] = useState('');
-  const [page, setPage] = useState(() => window.matchMedia('(max-width: 700px)').matches ? 'Overview' : 'Home');
-  const [selected, setSelected] = useState('');
+  const [page, setPage] = useState(() => initialPushRoute ? (initialPushRoute === 'AUREA' || ['DISCIPLINA','MEMENTO','IMPERIAL DISPATCH'].includes(initialPushRoute) ? 'Imperial day' : initialPushRoute === 'THE FORGE' ? 'The Forge' : initialPushRoute === 'NOCTURNE' ? 'Nocturne' : initialPushRoute) : window.matchMedia('(max-width: 700px)').matches ? 'Overview' : 'Home');
+  const [selected, setSelected] = useState(() => ({ DISCIPLINA:'DISCIPLINA', MEMENTO:'MEMENTO', 'IMPERIAL DISPATCH':'IMPERIAL DISPATCH' }[initialPushRoute] || ''));
   const [editor, setEditor] = useState(null);
   const [more, setMore] = useState(false);
   const [research, setResearch] = useState([]);
@@ -166,7 +171,8 @@ function App({ onSignOut, userId }) {
       featuredReward: normalizeFeaturedReward(saved.featuredReward),
       inspirations: normalizeInspirations(saved.inspirations, themes, saved.archetypeImages),
       audio: normalizeAudio(saved.audio || (saved.atmosphere ? { volume: saved.atmosphere.volume, muted: saved.atmosphere.muted } : undefined)),
-      forge: normalizeForgeWorkspace(saved.forge), aurea: normalizeAureaConfig(saved.aurea) };
+      forge: normalizeForgeWorkspace(saved.forge), aurea: normalizeAureaConfig(saved.aurea),
+      imperialDay: normalizeImperialDayConfig(saved.imperialDay) };
   }
   const section = page === 'Trading zone' ? zoneSection : page;
   const greetingSessionKey = 'imperium-voice-played:' + (getStorageUser() || 'authenticated');
@@ -433,7 +439,10 @@ function App({ onSignOut, userId }) {
       if (type === 'trade') {
         const existing = id ? current.trades.find(trade => trade.id === id) : {};
         next = { ...current, trades: upsert(current.trades, buildTradeRecord(data, existing || {}, recordId, picture)) };
-      } else if (type === 'journal') next = { ...current, journal: upsert(current.journal, item) };
+      } else if (type === 'journal') {
+        const existing = id ? current.journal.find(entry => entry.id === id) || {} : {};
+        next = { ...current, journal: upsert(current.journal, { ...existing, ...item }) };
+      }
       else if (type === 'board') next = { ...current, board: upsert(current.board, item) };
       else if (type === 'milestone') next = { ...current, milestones: upsert(current.milestones, item) };
       else if (type === 'tesla-note') next = { ...current, teslaNotes: upsert(current.teslaNotes, item) };
@@ -464,7 +473,7 @@ function App({ onSignOut, userId }) {
     player.stop();
     const restored = { ...normalizeObjectiveWorkspace({ ...initialWorkspace(), ...workspace }), featuredReward: normalizeFeaturedReward(workspace.featuredReward),
       inspirations: normalizeInspirations(workspace.inspirations, themes, workspace.archetypeImages), audio: normalizeAudio(workspace.audio),
-      forge: normalizeForgeWorkspace(workspace.forge), aurea: normalizeAureaConfig(workspace.aurea) };
+      forge: normalizeForgeWorkspace(workspace.forge), aurea: normalizeAureaConfig(workspace.aurea), imperialDay: normalizeImperialDayConfig(workspace.imperialDay) };
     const result = await restoreWorkspace(restored, records, audioFiles, { userId: ownerIdRef.current, expectedUpdatedAt: revisionRef.current, onProgress });
     revisionRef.current = result.updatedAt;
     setModel(restored);
@@ -507,6 +516,28 @@ function App({ onSignOut, userId }) {
     setEntryOpen(false);
     setAureaOpen(true);
   }
+  useEffect(() => {
+    if (!ready) return;
+    if (initialPushDestination) {
+      const target = notificationDestination(initialPushDestination);
+      if (target === 'AUREA') startAurea();
+      const url = new URL(window.location.href);
+      url.searchParams.delete('imperiumDestination');
+      url.searchParams.delete('imperiumSubsection');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+    const onNotificationOpen = event => {
+      if (event.data?.type !== 'IMPERIUM_NOTIFICATION_OPEN') return;
+      const destination = notificationDestination(event.data.destination);
+      if (destination === 'AUREA') startAurea();
+      else if (destination === 'DISCIPLINA' || destination === 'MEMENTO' || destination === 'IMPERIAL DISPATCH') go('Imperial day', destination);
+      else if (destination === 'THE FORGE') go('The Forge');
+      else if (destination === 'NOCTURNE') go('Nocturne');
+      else go(destination);
+    };
+    navigator.serviceWorker?.addEventListener('message', onNotificationOpen);
+    return () => navigator.serviceWorker?.removeEventListener('message', onNotificationOpen);
+  }, [ready]);
   function chooseAureaCode(codeId) {
     const current = modelRef.current;
     const config = normalizeAureaConfig(current.aurea);
@@ -644,7 +675,7 @@ function App({ onSignOut, userId }) {
     inspiration: id ? 'Edit personal inspiration' : 'Add personal inspiration', 'tesla-note': id ? 'Edit Tesla note' : 'New Tesla note' };
   const boardPosition = type === 'board' && id ? model.board.findIndex(entry => entry.id === id) : -1;
   const content = { model, go, open, updateModel: updateWorkspace };
-  const ambientPage = aureaOpen ? 'AUREA' : page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page;
+  const ambientPage = aureaOpen ? 'AUREA' : page === 'Imperial day' && selected === 'MEMENTO' ? 'MEMENTO' : page === 'Trading zone' && ['Infinite Sequence','Trading journal','Academy'].includes(zoneSection) ? zoneSection : page;
   const desktopAppearance = appearanceFor(personal, ambientPage);
   const mobileAppearance = appearanceFor(personal, ambientPage, { mobile: true });
   return <div className={'app-shell imperium theme-' + personal.theme + ' ' + (reduced || !personal.effects ? 'reduced-effects' : 'cinematic-ui')}
@@ -697,6 +728,7 @@ function App({ onSignOut, userId }) {
         {page === 'The Mind of Tesla' && <TeslaView {...content}/>}
         {page === 'Nocturne' && <Nocturne config={model.audio} update={updateAudio} player={player} theme={personal.theme}
           identity={personal.theme === 'phoenix' ? 'The Phoenix' : 'The Chosen One'} standalone onOpenPlaylists={() => go('Atmosphere','playlists')}/>}
+        {page === 'Imperial day' && <ImperialDay model={model} research={research} updateModel={updateWorkspace} go={go} onSaveChanges={saveWorkspaceChanges} player={player} initialTab={selected} onTabChange={setSelected} userId={ownerIdRef.current} saveStatus={saveStatus}/>}
         {page === 'Atmosphere' && <AtmosphereStudio key={selected} initialTab={selected === 'steward' ? 'The Steward' : selected === 'playlists' ? 'Playlists' : 'Profiles'} config={model.audio} update={updateAudio} persistAudio={persistAudio} player={player} personal={personal} onSaveChanges={saveWorkspaceChanges}
           onOpenNocturne={() => go('Nocturne')}/>}
         {page === 'Overview' && <div className="quick-links">{navGroups.slice(9).map(([label, Icon]) =>
@@ -763,6 +795,7 @@ function App({ onSignOut, userId }) {
           <label className="studio-toggle">Reduced visual effects<input type="checkbox" name="reducedEffects" defaultChecked={!!model.appearance?.reducedEffects}/></label>
           <label className="studio-toggle">Cinematic entrance<input type="checkbox" name="intro" defaultChecked={!!model.audio.voice.intro}/></label>
           <button type="button" className="outline-button" onClick={() => { setEditor(null); go('Atmosphere', 'steward'); }}>Welcome voice settings</button>
+          <button type="button" className="outline-button" onClick={() => { setEditor(null); go('Imperial day', 'Notifications'); }}>Notification command</button>
           <button type="button" className="account-signout" onClick={async () => { try {
             if (['saving','error','conflict','pending','device'].includes(saveStatus)) {
               if (!window.confirm('Some changes are not confirmed in the cloud. Any saved device copy will remain under this account on this device, but will not reach other devices until synchronization succeeds. Sign out anyway?')) return;
