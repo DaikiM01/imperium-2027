@@ -71,7 +71,7 @@ The test suite verifies preview parsing and identity/inventory validation, but a
 
 The manifest and icon identify the same IMPERIUM website in browser and standalone display mode. Production builds enumerate the built Vite assets and public icons into the service worker’s versioned shell allowlist. Installation of a replacement cache must succeed before its worker can activate; an update waits until the user chooses it. The UI blocks the update action while an editor/dialog is open or the workspace save indicator is not confirmed. Only same-origin allowlisted static assets and the application shell are cached. Authenticated APIs, Supabase responses, signed media URLs, workspaces, research, private audio and shared audio are excluded.
 
-This makes the application shell loadable where the browser has retained the cache. The account-scoped IndexedDB workspace/research cache and pending queue described above provide the web offline editing path; service-worker caching itself remains limited to public assets. Browser storage estimates and persistence grants are advisory and do not guarantee retention. Shared Music Cloud streaming and new cloud uploads still need a connection. This milestone does not add selected-track offline downloads.
+This makes the application shell loadable where the browser has retained the cache. The account-scoped IndexedDB workspace/research cache and pending queue described above provide the web offline editing path; service-worker caching itself remains limited to public assets. Browser storage estimates and persistence grants are advisory and do not guarantee retention. Shared Music Cloud streaming and new cloud uploads still need a connection. Selected-track offline downloads are now implemented in the RESONANCE development work described below; they have not yet passed authenticated device acceptance.
 
 ## Install on iPhone
 
@@ -79,7 +79,19 @@ Open the production IMPERIUM site in Safari, use **Share → Add to Home Screen*
 
 ## Next milestone requirements
 
-The next approved milestone is ASCENSION + AMBIENT CANVAS. Any future encrypted offline database or offline audio download feature needs its own device unlock, account-switch, quota, revocation, and cross-device conflict review. Do not infer that such encryption or full offline audio support exists yet.
+The approved milestones continue from ASCENSION + AMBIENT CANVAS into RESONANCE and AUREA. Any encrypted offline database needs its own device unlock, account-switch, quota, revocation, and cross-device conflict review. Do not infer that offline workspace encryption or full offline audio acceptance exists yet.
+
+## RESONANCE development status (not release acceptance)
+
+The `imperium-mobile-ascension` development branch adds an account-namespaced IndexedDB `offlineAudio` store, verified content-addressed downloaded blobs, authorized downloads through the existing private and shared-audio access paths, and playback lookup through the existing Atmosphere player and Steward/Oracle recording flow. The Atmosphere Offline Library provides explicit selection, per-item retry, favorite/playlist/bulk downloads, local-copy removal, and storage/persistence indicators. The shared library path is revalidated against the signed-in member's active shared catalog before each download. Download removal only removes the verified downloaded copy; it does not delete cloud audio, personal playlist entries, or device-local originals.
+
+The website playlist and Ambient Canvas refinements from the website release branches have also been integrated into this mobile branch without replacing its workspace persistence implementation. The Command Center supports card visibility and ordering, greeting, density, and Quick Record configuration. The Imperial wallpaper gallery generates Sequence, Monarch, and Phoenix Home/Lock Screen PNGs locally in the browser, with optional personalization from a locally available image and code.
+
+These are implementation statements, not authenticated acceptance results. Cross-device workspace synchronization remains unverified and the playlist tombstone migration remains unapplied. No actual iPhone offline playback, app-relaunch playback, interrupted mobile download, membership-revocation behavior, or private-voice playback has been certified in this milestone. iOS browser storage can be evicted, persistent-storage requests may be declined, and a disconnected device cannot learn of remote membership revocation. Browser suspension can interrupt downloads and playback. The application does not guarantee background playback or synchronization while closed.
+
+The remaining acceptance backlog includes actual offline playback after disconnect and relaunch; authorized disposable-account downloads for private and shared audio; partial/interrupted download recovery and quota errors; account switching and isolation; concurrent download deduplication; cross-device authenticated workspace-save and conflict acceptance; the playlist tombstone migration review and isolated database test; server-enforced revision protection; authenticated backup/restore previews; the authenticated mobile viewport audit; and physical iPhone/standalone Home Screen testing. RESONANCE must not be described as release-ready until these checks pass.
+
+The later approved roadmap remains AUREA, DISCIPLINA, Forge workout reminders, MEMENTO, NOCTURNE bedtime reminders, IMPERIAL DISPATCH, and VICTORY final integration and physical iPhone acceptance.
 
 ## ASCENSION acceptance boundaries and playlist deletion
 

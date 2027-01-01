@@ -2,10 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Activity, Crosshair, Check, CircleDollarSign, Landmark, ChartNoAxesCombined, Flame, Layers3, Target, BookOpen, NotebookPen, Dumbbell, Pencil, Trash2, Plus, X } from 'lucide-react';
 import { quotes, dayKey, streak, goalProgress, formatMoney } from './data';
 import { PhoenixMark } from './PersonalExperience';
-import { themes, quickRecordChoices } from './personalization';
+import { themes, quickRecordChoices, normalizeCommandCenter, personalizedGreeting } from './personalization';
 import { dailyHabitSummary, habitQualifies, habitValue, setHabitCompletion, toggleHabitCompletion } from './habitModel';
 import { deviceTimeZone, formatLocalTime } from './personalization';
-import { displayGreeting } from './timeGreeting.js';
 import { formatObjectiveValue, resolveFinancialTracker } from './objectiveModel.js';
 import { formatLedgerAmount, getPayoutLedgerAnalytics, normalizePayoutLedger } from './payoutLedgerModel.js';
 import { pillarIconFor } from './Views';
@@ -94,7 +93,10 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
   const [now, setNow] = useState(() => new Date());
   const [quickRecordOpen, setQuickRecordOpen] = useState(false);
   useEffect(() => { const timer = window.setInterval(() => setNow(new Date()), 1000); return () => window.clearInterval(timer); }, []);
-  const greeting = displayGreeting(now, personal?.name || model.name || 'Monarch');
+  const greeting = personalizedGreeting(personal, now, model.name || 'Monarch');
+  const commandCenter = normalizeCommandCenter(personal?.commandCenter);
+  const cardOrder = id => commandCenter.cardOrder.indexOf(id);
+  const hidden = id => commandCenter.hiddenCards.includes(id);
   const today = dayKey(now);
   const daily = dailyHabitSummary(model, today);
   const trades = (model.trades || []).filter(t => t.pnl !== null && t.pnl !== '' && t.pnl !== undefined && Number.isFinite(Number(t.pnl)));
@@ -110,7 +112,7 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
       { label: `Net payout income · ${item.currency}`, value: formatLedgerAmount(item.net, item.currency), context: 'Received payouts minus recorded expenses', Icon: ChartNoAxesCombined },
     ]),
   ];
-  return <>
+  return <div className={'command-dashboard ' + (commandCenter.density === 'compact' ? 'is-compact' : '')}>
     <div className="mobile-command-intro">
       <DisciplineEmblem theme={personal?.theme || 'chosen'} size={48}/>
       <div><span className="system-kicker"><i/> PERSONAL SYSTEM</span><strong aria-live="polite">{greeting}</strong>
@@ -121,7 +123,8 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
       <div><div className="system-kicker"><span/> {themes[personal?.theme || 'chosen'].name.toUpperCase()} <b>/</b> 01</div><p className="command-greeting" aria-live="polite">{greeting}</p><h1>Command center</h1><p>Your objectives, discipline and financial records at a glance.</p></div>
       <div className="command-date"><span className="live-dot"/> {now.toLocaleDateString('en-US', {weekday:'long', month:'short', day:'numeric'})}</div>
     </div>
-    <section className="quick-record-panel" aria-label="Quick Record">
+    <div className="command-dashboard-body">
+    <section className="quick-record-panel" aria-label="Quick Record" hidden={hidden('quick-record')} style={{order:cardOrder('quick-record')}}>
       <div className="quick-record-heading"><div><span className="system-kicker"><span/> QUICK RECORD</span><small>Open an existing IMPERIUM form</small></div>
         <button type="button" className="gold-button" aria-expanded={quickRecordOpen} onClick={() => setQuickRecordOpen(value => !value)}>{quickRecordOpen ? <X size={15}/> : <Plus size={15}/>} {quickRecordOpen ? 'Close' : 'Quick Record'}</button></div>
       {quickRecordOpen && <div className="quick-record-actions">{(personal?.quickRecordActions || []).map(action => {
@@ -140,7 +143,7 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
         }}><Icon size={17}/><span>{labels[action]}</span><ArrowUpRight size={14}/></button>;
       })}</div>}
     </section>
-    <div className="command-grid">
+    <div className="command-grid" hidden={hidden('focus')} style={{order:cardOrder('focus')}}>
       <section className="command-panel objectives-panel">
         <div className="panel-label"><span>01 / OBJECTIVES</span><Crosshair size={17}/></div>
         <h2>Key objectives</h2>
@@ -162,14 +165,14 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
         <div className="panel-link static"><Flame size={14}/> {streak(model.history)} day activity streak</div>
       </section>
     </div>
-    <section className="mobile-command-quick-actions" aria-label="Quick access">
+    <section className="mobile-command-quick-actions" aria-label="Quick access" hidden={hidden('quick-links')} style={{order:cardOrder('quick-links')}}>
       <button onClick={() => go('Trading zone')}><Activity size={17}/> Trading</button>
       <button onClick={() => go('Trading zone', 'academy')}><BookOpen size={17}/> Academy</button>
       <button onClick={() => go('Personal journal')}><NotebookPen size={17}/> Journal</button>
       <button onClick={() => go('Goal pillars')}><Target size={17}/> Goals</button>
     </section>
-    <button type="button" className="mobile-forge-link" onClick={() => go('The Forge')}><Dumbbell size={16}/><span>THE FORGE <small>Physical ascension</small></span><ArrowUpRight size={15}/></button>
-    <section className="telemetry-section">
+    <button type="button" className="mobile-forge-link" hidden={hidden('forge')} style={{order:cardOrder('forge')}} onClick={() => go('The Forge')}><Dumbbell size={16}/><span>THE FORGE <small>Physical ascension</small></span><ArrowUpRight size={15}/></button>
+    <section className="telemetry-section" hidden={hidden('telemetry')} style={{order:cardOrder('telemetry')}}>
       <div className="command-section-title"><div className="system-kicker"><span/> FINANCIAL TELEMETRY</div><button type="button" className="panel-link" onClick={() => open('financial')}><CircleDollarSign size={14}/> Add tracker</button></div>
       <div className="telemetry-grid">
         {trackers.map(tracker => { const value = resolveFinancialTracker(model, tracker); return <article className="telemetry-card" key={tracker.id}>
@@ -186,7 +189,7 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
         {!trackers.length && !automaticMetrics.length && <p className="telemetry-empty">No financial trackers or automatic ledger values yet.</p>}
       </div>
     </section>
-    <section className="command-pillars">
+    <section className="command-pillars" hidden={hidden('pillars')} style={{order:cardOrder('pillars')}}>
       <div className="command-section-title"><div className="system-kicker"><span/> PERSONAL PILLARS</div>
         <button className="panel-link" onClick={() => go('Goal pillars')}>View all <ArrowUpRight size={14}/></button></div>
       <div className="pillar-command-grid">{(model.pillars || []).map((p,i) => {
@@ -197,7 +200,8 @@ export function CommandDashboard({ model, go, open, personal, updateModel = () =
         </button>;
       })}{!model.pillars?.length && <p className="telemetry-empty">No personal pillars yet. Add one in Goal trackers.</p>}</div>
     </section>
-    <section className="command-philosophy"><Layers3 size={19}/><div><small>PHILOSOPHY OF THE DAY</small><blockquote>{quote[0]}</blockquote><p>{quote[1]}</p></div>
+    <section className="command-philosophy" hidden={hidden('philosophy')} style={{order:cardOrder('philosophy')}}><Layers3 size={19}/><div><small>PHILOSOPHY OF THE DAY</small><blockquote>{quote[0]}</blockquote><p>{quote[1]}</p></div>
       <button className="panel-link" onClick={() => go('Philosophy')}>Explore <ArrowUpRight size={14}/></button></section>
-  </>;
+    </div>
+  </div>;
 }

@@ -293,6 +293,23 @@ export async function signedSharedMusicUrl(path, expiresIn = 600) {
   return data.signedUrl;
 }
 
+// Download through the existing membership-checked library resolver. A path is
+// accepted only when it belongs to a currently active row in this member's library.
+export async function downloadSharedMusic(path) {
+  const { library, tracks } = await listSharedMusicTracks({ includeArchived: false });
+  const normalized = String(path || '').replace(/^\/+/, '');
+  if (normalized.split('/').length !== 3 || normalized.split('/')[0] !== library.id) {
+    throw new Error('That shared song is outside the authorized library.');
+  }
+  const track = tracks.find(item => item.object_path === normalized && !item.archived_at);
+  if (!track) throw new Error('That shared song is unavailable or archived. Reconnect and refresh the Music Bank.');
+  const blob = await verifiedDownload(library, normalized, track.sha256);
+  if (Number(track.byte_size) > 0 && blob.size !== Number(track.byte_size)) {
+    throw new Error('The shared song size did not match its verified library record.');
+  }
+  return { blob, sha256: track.sha256, contentType: track.content_type || blob.type || 'application/octet-stream', size: blob.size };
+}
+
 export async function subscribeSharedMusic(onChange) {
   const library = await resolveLibrary();
   const channel = supabase.channel(`imperium-shared-music:${library.id}:${library.userId}`)

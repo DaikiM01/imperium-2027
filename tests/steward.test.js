@@ -78,14 +78,15 @@ test('voice-bank editing, reorder, favorite and delete preserve independent entr
   assert.deepEqual(voice.bank.masculine.map(item => item.id), ['a']);
 });
 
-test('selected missing recording reports unavailable without throwing', () => {
+test('selected recording uses asynchronous offline lookup and reports missing local audio without throwing', async () => {
   const errors = [];
   globalThis.window = { speechSynthesis: { cancel(){}, getVoices: () => [], speak(){} } };
   try {
     const result = playSteward({ ...normalizeAudio().voice, profile: 'masculine', deviceVoices: { masculine: '' }, bank: { masculine: [{ id: 'missing', name: 'Missing', audioId: 'gone' }] } }, 'welcome', 1, error => errors.push(error), {}, { recordingId: 'missing' });
-    assert.equal(result, false);
+    assert.equal(result, true, 'the offline lookup has been accepted for asynchronous resolution');
+    await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(errors.length, 1);
-    assert.match(errors[0], /unavailable|still loading/i);
+    assert.match(errors[0], /unavailable.*device/i);
   } finally { delete globalThis.window; }
 });
 

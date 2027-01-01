@@ -35,12 +35,13 @@ async function verifyStorageSession(userId) {
 export function database() {
   const userId = requireUser();
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(`imperium-local-${userId}`, 4);
+    const request = indexedDB.open(`imperium-local-${userId}`, 5);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('workspace')) db.createObjectStore('workspace');
       if (!db.objectStoreNames.contains('research')) db.createObjectStore('research', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('offlineAudio')) db.createObjectStore('offlineAudio', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'operationId' });
       if (!db.objectStoreNames.contains('syncMeta')) db.createObjectStore('syncMeta', { keyPath: 'key' });
     };
@@ -665,6 +666,45 @@ export const getAudioFile = id => audioFileOperation('readonly', store => store.
 export const getAudioFiles = () => audioFileOperation('readonly', store => store.getAll());
 export const putAudioFile = file => audioFileOperation('readwrite', store => store.put(file));
 export const deleteAudioFile = id => audioFileOperation('readwrite', store => store.delete(id));
+
+// RESONANCE downloads live in a separate store within the existing account-scoped
+// database. Removing a download can therefore never remove its local original.
+export async function getOfflineAudioRecords() {
+  const db = await database();
+  return transaction(db, ['offlineAudio'], 'readonly', tx => requestValue(tx.objectStore('offlineAudio').getAll()));
+}
+export async function getOfflineAudioRecord(id) {
+  const db = await database();
+  return transaction(db, ['offlineAudio'], 'readonly', tx => requestValue(tx.objectStore('offlineAudio').get(String(id))));
+}
+export async function putOfflineAudioRecord(record) {
+  if (!record || typeof record.id !== 'string' || !record.id) throw new Error('Offline audio record is missing its stable identifier.');
+  const db = await database();
+  return transaction(db, ['offlineAudio'], 'readwrite', tx => requestValue(tx.objectStore('offlineAudio').put(record)));
+}
+export async function mergeOfflineAudioRecord(record) {
+  if (!record || typeof record.id !== 'string' || !record.id) throw new Error('Offline audio record is missing its stable identifier.');
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['offlineAudio'], 'readwrite');
+    const store = tx.objectStore('offlineAudio');
+    const request = store.get(record.id);
+    request.onsuccess = () => {
+      const current = request.result || null;
+      const merged = current ? { ...current, ...record,
+        references: [...new Set([...(current.references || []), ...(record.references || [])])],
+        blob: current.blob && current.sha256 === record.sha256 ? current.blob : record.blob,
+      } : record;
+      store.put(merged);
+    };
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error('Could not preserve the downloaded audio record.')); };
+  });
+}
+export async function deleteOfflineAudioRecord(id) {
+  const db = await database();
+  return transaction(db, ['offlineAudio'], 'readwrite', tx => requestValue(tx.objectStore('offlineAudio').delete(String(id))));
+}
 
 export class WorkspaceConflictError extends Error {
   constructor(message = 'This workspace changed on another device. Your local edits are still here, but were not saved over the newer version.') {

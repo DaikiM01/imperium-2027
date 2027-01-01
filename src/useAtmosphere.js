@@ -5,6 +5,8 @@ import { signedSharedMusicUrl } from './sharedMusicCloud';
 import { nextTrackId, nextUnplayedId, attemptPlayback, playlistForSection, playableIds } from './audioModel';
 import { nextQueueTrack, queueAdd, queueMove, queueRemove, nightPlaybackIds, nightQueueState, remainingNightTime } from './audioQueue';
 import { playSteward, stopSteward, prepareSteward } from './stewardVoice';
+import { audioReferencesForTrack } from './offlineAudioModel.js';
+import { findOfflineAudio } from './offlineAudioLibrary.js';
 
 // One controller lives above the page views, so navigation never remounts playback.
 export function useAtmosphere(config, section, ready, updateAudio = () => {}) {
@@ -52,6 +54,14 @@ export function useAtmosphere(config, section, ready, updateAudio = () => {}) {
     try { file = await getAudioFile(id); } catch {}
     if (file?.blob) {
       const url = URL.createObjectURL(file.blob);
+      urls.current.set(cacheKey, url);
+      return url;
+    }
+    // Account-scoped offline downloads are checked before requesting a signed
+    // URL, so an authorized local copy remains playable without connectivity.
+    const cached = await findOfflineAudio(audioReferencesForTrack(track || { id })).catch(() => null);
+    if (cached?.blob) {
+      const url = URL.createObjectURL(cached.blob);
       urls.current.set(cacheKey, url);
       return url;
     }

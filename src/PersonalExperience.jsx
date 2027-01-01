@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Clock, ImagePlus, Trash2, Plus, Pencil, ChevronUp, ChevronDown } from 'lucide-react';
-import { themes, builtInBackgrounds, backgroundSections, backgroundFor, personalQuotes, deviceTimeZone, formatLocalTime, removeUploadedBackground, mobileNavigationChoices, setMobileNavigationDestination, moveMobileNavigation, defaultMobileNavigation, quickRecordChoices, toggleQuickRecordAction, moveQuickRecordAction, defaultQuickRecordActions } from './personalization';
+import { themes, builtInBackgrounds, backgroundSections, backgroundFor, appearanceFor, normalizeAmbientCanvas, appearanceChanged, wallpaperAppearancePresets, personalQuotes, deviceTimeZone, formatLocalTime, removeUploadedBackground, mobileNavigationChoices, setMobileNavigationDestination, moveMobileNavigation, defaultMobileNavigation, quickRecordChoices, toggleQuickRecordAction, moveQuickRecordAction, defaultQuickRecordActions, commandCenterCardChoices, normalizeCommandCenter, moveCommandCenterCard, setCommandCenterCardVisible, personalizedGreeting } from './personalization';
 import { dayKey } from './data';
 import { readPicture } from './storage';
 import { newId } from './Editor';
-import { displayGreeting } from './timeGreeting.js';
 import { Laurel } from './ImperialArt';
 import { moveInspiration, normalizeInspirations } from './visionBoardModel.js';
 import { SaveChangesButton } from './PwaFoundation.jsx';
+import { ImperialWallpaperGallery } from './ImperialWallpaperGallery.jsx';
 
 export function PhoenixMark({size = 48}) {
   return <svg width={size} height={size} viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -50,8 +50,9 @@ export function AmbientBackground({prefs, page, reduced}) {
     return () => query.removeEventListener('change', change);
   }, []);
   const bg = backgroundFor(prefs, page, { mobile });
+  const appearance = appearanceFor(prefs, page, { mobile });
   const workSection = ['Habits','The Forge','Trading zone','Infinite Sequence','Academy','Personal journal','Vision board'].includes(page);
-  const wallpaperOpacity = prefs.adaptiveIntensity && workSection ? prefs.wallpaperOpacity * .5 : prefs.wallpaperOpacity;
+  const wallpaperOpacity = appearance.adaptiveIntensity && workSection ? appearance.visibility * .5 : appearance.visibility;
   useEffect(() => {
     const el = layer.current;
     if (!el || reduced || !prefs.effects || !window.matchMedia('(pointer: fine)').matches) return;
@@ -69,10 +70,12 @@ export function AmbientBackground({prefs, page, reduced}) {
     document.addEventListener('pointerleave', reset);
     return () => { window.removeEventListener('pointermove', move); document.removeEventListener('pointerleave', reset); reset(); };
   }, [prefs.effects, prefs.motion, reduced]);
-  return <div ref={layer} className={'ambient-background ' + (prefs.effects && !reduced ? 'ambient-active' : '')} aria-hidden="true"
-    style={{'--bg-bright': prefs.brightness + '%', '--bg-blur': prefs.blur + 'px', '--bg-shade': prefs.darkness / 100, '--bg-overlay': prefs.overlay / 100,
-      '--wallpaper-opacity': wallpaperOpacity / 100, '--wallpaper-fit': prefs.wallpaperFit,
-      '--wallpaper-x': prefs.focalX + '%', '--wallpaper-y': prefs.focalY + '%', '--wallpaper-fade': (100 - prefs.wallpaperFade * .24) + '%'}}>
+  const gradientDirection = { left:'to left', right:'to right', top:'to bottom', bottom:'to top' }[appearance.gradientDirection];
+  return <div ref={layer} className={'ambient-background ' + (prefs.effects && !reduced ? 'ambient-active' : '')} data-appearance={appearance.preset} aria-hidden="true"
+    style={{'--bg-bright': appearance.brightness + '%', '--bg-contrast': appearance.contrast + '%', '--bg-blur': appearance.blur + 'px', '--bg-shade': appearance.darkness / 100, '--bg-overlay': .35,
+      '--wallpaper-opacity': wallpaperOpacity / 100, '--wallpaper-fit': appearance.fit,
+      '--wallpaper-x': appearance.focalX + '%', '--wallpaper-y': appearance.focalY + '%',
+      '--ambient-gradient-direction': gradientDirection, '--ambient-gradient-alpha': appearance.gradientStrength / 100}}>
     <div className="ambient-image" style={{backgroundImage:'url(' + JSON.stringify(bg.image) + ')'}}>
       {!reduced && prefs.effects && prefs.eyes?.imageId === bg.id && prefs.eyes.enabled && <EyeOverlay eyes={{...prefs.eyes, image:bg.image}}/>}
     </div>
@@ -81,13 +84,22 @@ export function AmbientBackground({prefs, page, reduced}) {
 }
 export function PersonalHome({prefs, go, model}) {
   const [now, setNow] = useState(() => new Date());
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
-  const greeting = displayGreeting(now, prefs.name || model.name || 'Monarch');
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 700px)');
+    const change = event => setIsMobile(event.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  const appearance = appearanceFor(prefs, 'Home', { mobile: isMobile });
+  const greetingAlpha = appearance.preset === 'original' ? (prefs.theme === 'phoenix' ? .9 : .85) : 1 - appearance.greetingTransparency / 100;
+  const greeting = personalizedGreeting(prefs, now, model.name || 'Monarch');
   const quotes = personalQuotes(prefs).selected;
   const today = dayKey(now);
   const done = model.history[today] || [];
   const next = model.habits.find(h => !done.includes(h.id));
-  return <section className="personal-home">
+  return <section className="personal-home" data-appearance={appearance.preset} style={{'--greeting-panel-alpha': greetingAlpha}}>
     <div className="home-orbit" aria-hidden="true"><PersonalEmblem theme={prefs.theme} size={86}/></div>
     <div className="home-content">
       <div className="system-kicker"><span/> {themes[prefs.theme].name.toUpperCase()} / PERSONAL SYSTEM</div>
@@ -105,13 +117,52 @@ export function PersonalHome({prefs, go, model}) {
 export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
   const [section, setSection] = useState('Home');
   const [mobileAssignment, setMobileAssignment] = useState(false);
+  const [appearanceTarget, setAppearanceTarget] = useState('desktop');
+  const [appearanceSection, setAppearanceSection] = useState('Home');
+  const [editingSectionAppearance, setEditingSectionAppearance] = useState(false);
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
   const [quoteText, setQuoteText] = useState('');
   const [credit, setCredit] = useState('');
   const all = [...builtInBackgrounds, ...prefs.gallery];
   const quotes = personalQuotes(prefs).choices;
+  const canvas = normalizeAmbientCanvas(prefs.ambientCanvas, prefs);
+  const appearanceScope = canvas.sameAcrossDevices ? 'desktop' : appearanceTarget;
+  const appearanceOverrideKey = appearanceScope === 'mobile' ? 'mobileOverrides' : 'desktopOverrides';
+  const appearance = editingSectionAppearance
+    ? (canvas[appearanceOverrideKey]?.[appearanceSection] || canvas[appearanceScope])
+    : canvas[appearanceScope];
   const patch = change => update(p => ({...p, ...change}));
+  function patchCanvas(transform) {
+    update(current => {
+      const currentCanvas = normalizeAmbientCanvas(current.ambientCanvas, current);
+      return { ...current, ambientCanvas: transform(currentCanvas) };
+    });
+  }
+  function changeAppearance(change) {
+    patchCanvas(currentCanvas => {
+      const scope = currentCanvas.sameAcrossDevices ? 'desktop' : appearanceTarget;
+      const overrideKey = scope === 'mobile' ? 'mobileOverrides' : 'desktopOverrides';
+      if (editingSectionAppearance) {
+        const currentValue = currentCanvas[overrideKey]?.[appearanceSection] || currentCanvas[scope];
+        return { ...currentCanvas, [overrideKey]: { ...currentCanvas[overrideKey], [appearanceSection]: appearanceChanged(currentValue, change) } };
+      }
+      return { ...currentCanvas, [scope]: appearanceChanged(currentCanvas[scope], change) };
+    });
+  }
+  function resetAppearance(inherit = false) {
+    patchCanvas(currentCanvas => {
+      const scope = currentCanvas.sameAcrossDevices ? 'desktop' : appearanceTarget;
+      const overrideKey = scope === 'mobile' ? 'mobileOverrides' : 'desktopOverrides';
+      if (editingSectionAppearance) {
+        const next = { ...currentCanvas[overrideKey] };
+        if (inherit) delete next[appearanceSection];
+        else next[appearanceSection] = appearanceChanged(next[appearanceSection] || currentCanvas[scope], { preset:'original' });
+        return { ...currentCanvas, [overrideKey]: next };
+      }
+      return { ...currentCanvas, [scope]: appearanceChanged(currentCanvas[scope], { preset: 'original' }) };
+    });
+  }
   async function upload(e) {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
@@ -137,6 +188,8 @@ export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
   const eyes = prefs.eyes?.imageId === preview ? prefs.eyes : {
     imageId:preview, enabled:false, leftX:40, leftY:40, rightX:60, rightY:40, radius:1
   };
+  const appearanceImage = previewBg || backgroundFor(prefs, appearanceSection, { mobile: appearanceScope === 'mobile' });
+  const appearanceGradientDirection = { left:'to left', right:'to right', top:'to bottom', bottom:'to top' }[appearance.gradientDirection];
   const patchEyes = change => patch({eyes:{...eyes,...change}});
   return <div className="personalization-view">
     <div className="page-heading"><div className="eyebrow">PERSONAL SYSTEM</div><h1>Personalization</h1><p>Set account-wide display preferences and follow this device’s local clock.</p></div>
@@ -199,15 +252,57 @@ export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
       <p className="form-note">Section-specific assignments inherit the account background when removed. Uploaded originals remain in your private workspace.</p>
       {message && <p role="status">{message}</p>}
     </section>
+    <section className="panel ambient-canvas-panel"><div className="eyebrow">AMBIENT CANVAS · APPEARANCE</div><h2>Wallpaper appearance</h2>
+      <p>The Original desktop preset restores the previously approved website treatment. Mobile appearance stays independently controlled unless you choose to share it.</p>
+      <label className="studio-toggle ambient-same-toggle"><span>Use same appearance on all devices</span><input type="checkbox" checked={canvas.sameAcrossDevices} onChange={event => patchCanvas(current => ({...current, sameAcrossDevices:event.target.checked}))}/></label>
+      <div className="ambient-canvas-controls">
+        <label className="personal-field">Edit appearance for<select value={appearanceTarget} disabled={canvas.sameAcrossDevices} onChange={event => setAppearanceTarget(event.target.value)}>
+          <option value="desktop">Desktop</option><option value="mobile">Mobile</option>
+        </select></label>
+        <label className="personal-field">Section<select value={appearanceSection} onChange={event => setAppearanceSection(event.target.value)}>{backgroundSections.map(item => <option key={item}>{item}</option>)}</select></label>
+      </div>
+      <label className="studio-toggle ambient-same-toggle"><span>Use a section-specific appearance for {appearanceSection}</span><input type="checkbox" checked={editingSectionAppearance} onChange={event => setEditingSectionAppearance(event.target.checked)}/></label>
+      <div className="wallpaper-preset-grid" role="group" aria-label="Wallpaper appearance presets">{wallpaperAppearancePresets.map(preset => <button key={preset} type="button"
+        className={appearance.preset === preset.toLowerCase() ? 'selected' : ''} aria-pressed={appearance.preset === preset.toLowerCase()}
+        onClick={() => changeAppearance({preset:preset.toLowerCase()})}><strong>{preset}</strong><small>{preset === 'Original' ? 'Approved desktop look' : preset === 'Cinematic' ? 'Prominent with contrast' : preset === 'Subtle' ? 'Softly faded' : preset === 'Obsidian' ? 'Minimal visibility' : 'Adjust every value'}</small></button>)}</div>
+      <div className="ambient-canvas-preview" aria-label="Live wallpaper appearance preview" style={{
+        '--preview-visibility':appearance.visibility / 100, '--preview-darkness':appearance.darkness / 100,
+        '--preview-brightness':appearance.brightness + '%', '--preview-contrast':appearance.contrast + '%', '--preview-blur':appearance.blur + 'px',
+        '--preview-gradient-direction':appearanceGradientDirection, '--preview-gradient-strength':appearance.gradientStrength / 100,
+        '--preview-x':appearance.focalX + '%', '--preview-y':appearance.focalY + '%', '--preview-fit':appearance.fit,
+      }}><div className="ambient-canvas-preview-image" style={{backgroundImage:'url(' + JSON.stringify(appearanceImage.image) + ')'}}/>
+        <div className="ambient-canvas-preview-shade"/><div className="ambient-canvas-preview-gradient"/>
+        <div className="ambient-canvas-preview-ui" style={{'--preview-greeting-alpha':1-appearance.greetingTransparency/100,'--preview-card-alpha':1-appearance.cardTransparency/100}}>
+          <div className="ambient-preview-greeting">Welcome back, Monarch.</div><div className="ambient-preview-card">Daily discipline <strong>74%</strong></div>
+        </div><span>LIVE PREVIEW · {canvas.sameAcrossDevices ? 'ALL DEVICES' : appearanceTarget.toUpperCase()}</span>
+      </div>
+      <div className="ambient-canvas-sliders">{[
+        ['visibility','Wallpaper visibility',0,100,'%'],['darkness','Background darkness',0,100,'%'],['brightness','Brightness',0,150,'%'],
+        ['contrast','Contrast',50,150,'%'],['blur','Blur',0,20,'px'],['gradientStrength','Gradient strength',0,100,'%'],
+        ['focalX','Image position · horizontal',0,100,'%'],['focalY','Image position · vertical',0,100,'%'],
+        ['greetingTransparency','Greeting-panel transparency',0,85,'%'],['cardTransparency','Dashboard-card transparency',0,75,'%'],
+      ].map(([key,label,min,max,suffix]) => <label className="personal-slider" key={key}>{label}<input type="range" min={min} max={max} value={appearance[key]}
+          onChange={event => changeAppearance({[key]:Number(event.target.value)})}/><span>{appearance[key]}{suffix}</span></label>)}</div>
+      <div className="ambient-canvas-controls">
+        <label className="personal-field">Gradient direction<select value={appearance.gradientDirection} onChange={event => changeAppearance({gradientDirection:event.target.value})}>
+          <option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="bottom">Bottom</option>
+        </select></label>
+        <label className="personal-field">Image fitting<select value={appearance.fit} onChange={event => changeAppearance({fit:event.target.value})}>
+          <option value="cover">Fill screen</option><option value="contain">Show full image</option>
+        </select></label>
+      </div>
+      <label className="studio-toggle ambient-same-toggle"><span>Adaptive intensity in focused work sections</span><input type="checkbox" checked={appearance.adaptiveIntensity} onChange={event => changeAppearance({adaptiveIntensity:event.target.checked})}/></label>
+      <div className="ambient-canvas-actions">
+        {editingSectionAppearance && <button type="button" className="text-link" onClick={() => resetAppearance(true)}>Use device appearance for this section</button>}
+        <button type="button" className="text-link" onClick={() => resetAppearance(false)}>Reset {editingSectionAppearance ? appearanceSection + ' override' : appearanceTarget + ' appearance'} to Original</button>
+      </div>
+    </section>
     <section className="panel"><div className="eyebrow">DISPLAY</div><h2>Motion & lighting</h2>
       <label className="studio-toggle">Interactive lighting and parallax<input type="checkbox" checked={prefs.effects} onChange={e => patch({effects:e.target.checked})}/></label>
       {reduced && <p>Reduced effects are active. Background motion is disabled.</p>}
-      <label className="studio-toggle">Reduce wallpaper intensity in workspaces<input type="checkbox" checked={prefs.adaptiveIntensity} onChange={e => patch({adaptiveIntensity:e.target.checked})}/></label>
-      {[['wallpaperOpacity','Wallpaper visibility'],['wallpaperFade','Soft edge fade'],['focalX','Image focal point · horizontal'],['focalY','Image focal point · vertical'],['motion','Motion intensity'],['brightness','Brightness'],['darkness','Darkness'],['blur','Blur'],['overlay','Overlay intensity']].map(([key,label]) =>
-        <label className="personal-slider" key={key}>{label}<input type="range" min="0" max={key === 'blur' ? 20 : 100} value={prefs[key]} onChange={e => patch({[key]:Number(e.target.value)})}/><span>{prefs[key]}{key === 'blur' ? 'px' : '%'}</span></label>)}
-      <label className="personal-field">Image fitting<select value={prefs.wallpaperFit} onChange={event => patch({wallpaperFit:event.target.value})}><option value="cover">Fill screen</option><option value="contain">Show full image</option></select></label>
-      <button type="button" className="text-link" onClick={() => patch({wallpaperOpacity:25,wallpaperFade:65,wallpaperFit:'cover',focalX:50,focalY:50,blur:0,darkness:45,overlay:35})}>Reset background effects</button>
+      <label className="personal-slider">Motion intensity<input type="range" min="0" max="100" value={prefs.motion} onChange={event => patch({motion:Number(event.target.value)})}/><span>{prefs.motion}%</span></label>
     </section>
+    <ImperialWallpaperGallery gallery={prefs.gallery}/>
     <section className="panel"><div className="eyebrow">MOBILE ASCENSION</div><h2>Bottom navigation</h2>
       <p>Home and More stay available. Choose and order the three shortcuts between them.</p>
       <div className="mobile-nav-customizer">{prefs.mobileNav.map((destination,index) => <div className="mobile-nav-custom-row" key={index}>
@@ -219,7 +314,22 @@ export function PersonalizationView({prefs, update, reduced, onSaveChanges}) {
       </div>)}</div>
       <button type="button" className="text-link" onClick={() => patch({mobileNav:defaultMobileNavigation})}>Reset mobile navigation</button>
     </section>
-    <section className="panel"><div className="eyebrow">QUICK RECORD</div><h2>Choose your actions</h2><p>Select the shortcuts shown on the Command Center.</p>
+    <section className="panel"><div className="eyebrow">COMMAND CENTER</div><h2>Personal dashboard</h2>
+      <label className="personal-field">Greeting presentation<select value={prefs.commandCenter.greetingMode} onChange={event => patch({commandCenter:{...prefs.commandCenter,greetingMode:event.target.value}})}>
+        <option value="dynamic">Dynamic · local time</option><option value="custom">Custom wording</option></select></label>
+      {prefs.commandCenter.greetingMode === 'custom' && <label className="personal-field">Greeting wording<input value={prefs.commandCenter.greetingText} maxLength={120} onChange={event => patch({commandCenter:{...prefs.commandCenter,greetingText:event.target.value}})} placeholder="Welcome, {name}"/><small>Use {'{name}'} for the account’s preferred title.</small></label>}
+      <label className="personal-field">Interface density<select value={prefs.commandCenter.density} onChange={event => patch({commandCenter:{...prefs.commandCenter,density:event.target.value}})}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
+      <p className="form-note">Card appearance and wallpaper are controlled in Ambient Canvas above. Your clock uses the format selected in Clock & time zone.</p>
+      <h3>Card visibility</h3>
+      {commandCenterCardChoices.map(([id,label]) => <label className="quote-choice" key={id}><input type="checkbox" checked={!prefs.commandCenter.hiddenCards.includes(id)} onChange={event => patch({commandCenter:setCommandCenterCardVisible(prefs.commandCenter,id,event.target.checked)})}/><span>{label}</span></label>)}
+      <h3>Card order</h3>
+      <div className="quick-record-customizer">{prefs.commandCenter.cardOrder.map((id,index) => <div className="quick-record-custom-row" key={id}><span>{commandCenterCardChoices.find(item => item[0] === id)?.[1] || id}</span>
+        <button type="button" className="small-icon" aria-label={'Move ' + id + ' up'} disabled={!index} onClick={() => patch({commandCenter:moveCommandCenterCard(prefs.commandCenter,index,-1)})}><ChevronUp size={14}/></button>
+        <button type="button" className="small-icon" aria-label={'Move ' + id + ' down'} disabled={index === prefs.commandCenter.cardOrder.length - 1} onClick={() => patch({commandCenter:moveCommandCenterCard(prefs.commandCenter,index,1)})}><ChevronDown size={14}/></button>
+      </div>)}</div>
+      <button type="button" className="text-link" onClick={() => patch({commandCenter:normalizeCommandCenter({})})}>Reset Command Center layout</button>
+    </section>
+    <section className="panel"><div className="eyebrow">QUICK RECORD</div><h2>Choose your actions</h2><p>Select and order the shortcuts shown on the Command Center.</p>
       <div className="quick-record-customizer">{prefs.quickRecordActions.map((action,index) => {
         const choice = quickRecordChoices.find(item => item[0] === action);
         if (!choice) return null;
